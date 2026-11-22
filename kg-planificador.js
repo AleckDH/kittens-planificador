@@ -39,7 +39,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-21 barcos uranium"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-21 titanium lleno"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1792,14 +1792,36 @@
     P.reestimadoEn = Date.now(); marcarSim(P);
   }
 
+  // primer paso desde "desde" que es un trato con otra raza que cobra titanium y que ya se puede hacer (al menos uno)
+  function pasoGastaTitanium(desde) {
+    for (var i = desde; i < d.plan.pasos.length; i++) {
+      var s = d.plan.pasos[i]; if (s.type !== "trade" || s.name === "zebras") continue;
+      if (!(s.reales || []).some(function (x) { return x.name === "titanium"; })) continue;
+      var rz = game.diplomacy.get(s.name); if (rz && rz.unlocked && (game.diplomacy.getMaxTradeAmt(rz) || 0) >= 1) return i;
+    }
+    return -1;
+  }
   function comerciar(p) {
     var race = game.diplomacy.get(p.name || "zebras"); if (!race || !race.unlocked) return;
     fabricarHacia(p.reales); // slabs
     var dip = game.diplomacy, max = dip.getMaxTradeAmt(race) || 0, n = Math.min(p.k, max);
+    // titanium lleno (2026-11-21, juntando uranium: 14.5K/14.5K y seguía comerciando con las Zebras): el titanium que no cabe
+    // se pierde. Solo los tratos que caben; si no cabe ninguno, primero un paso que gaste titanium (Dragons) y después estas Zebras
+    var tiR = R("titanium"), z0 = race.name === "zebras" ? zebras() : null;
+    if (z0 && z0.ti > 0 && tiR.maxValue > 0) {
+      var cabe = Math.floor((tiR.maxValue - tiR.value) / z0.ti);
+      if (cabe < 1) {
+        var j = pasoGastaTitanium(1);
+        if (j > 0) { var g = d.plan.pasos.splice(j, 1)[0]; d.plan.pasos.unshift(g); anotar("Titanium lleno (" + num(tiR.value) + "): primero " + g.k + " tratos con " + nombreRaza(g.name) + ", después las Zebras"); ultimoReparto = -999; return; }
+      } else n = Math.min(n, cabe);
+    }
     if (n < 1) {
       // otra raza que cobra en titanium (Dragons) y no alcanza (las Zebras dieron menos): más tratos con las Zebras antes
       var ti = (p.reales || []).filter(function (x) { return x.name === "titanium"; })[0];
       var faltaT = ti && race.name !== "zebras" ? ti.val / Math.max(1, p.k) - R("titanium").value : 0;
+      // si ya hay tratos con las Zebras más adelante (se pospusieron porque el titanium estaba lleno), esos van primero
+      var jz = faltaT > 0 ? d.plan.pasos.findIndex(function (s, i) { return i > 0 && s.type === "trade" && s.name === "zebras"; }) : -1;
+      if (jz > 0) { d.plan.pasos.unshift(d.plan.pasos.splice(jz, 1)[0]); ultimoReparto = -999; return; }
       if (faltaT > 0) {
         var extra = pasosComercio(ti.val - R("titanium").value);
         if (extra.length) { d.plan.pasos = extra.concat(d.plan.pasos); anotar("Faltan " + num(ti.val - R("titanium").value) + " de titanium para " + nombreRaza(race.name) + ": agrego " + extra.reduce(function (a, s) { return a + s.k; }, 0) + " tratos con las Zebras"); }
