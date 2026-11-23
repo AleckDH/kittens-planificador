@@ -39,7 +39,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-21 titanium lleno"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 tratos iron"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1117,6 +1117,40 @@
     return mejor;
   }
 
+  // Comprar a otras razas lo que tarda en entrar (pedido el 2026-11-23, año 909: Factory esperaba 2 h 11 min de iron de los
+  // Smelters y no comerciaba; los Griffins y las Zebras venden iron). Por cada recurso que falta, la raza que más da por trato
+  // (sin las que cobran titanium ni con lo mismo que falta); prueba cubrir 25 %, 50 %, 75 % y 100 % con tratos y se queda con
+  // lo que termina antes (≥ 1 min y ≥ 3 %). La simulación cuenta el gold, lo que piden y el catpower (hunters).
+  async function planTratosRecurso(M, items, tBase) {
+    var stock = {}; game.resPool.resources.forEach(function (r) { stock[r.name] = r.value; });
+    var falta = faltante(stock, items.map(function (x) { return x.p; })), opciones = null, elegidos = [], t0 = tBase;
+    var cand = Object.keys(falta).filter(function (r) { return r !== "titanium" && r !== "manpower" && falta[r] > 1e-6 && !esFab(r); });
+    for (var c = 0; c < cand.length; c++) {
+      var r = cand[c], o = null;
+      opciones = opciones || tratosRazas();
+      opciones.forEach(function (x) {
+        if (!(x.da[r] > 0) || x.compra === "titanium" || x.compra === r || falta[x.compra] > 0) return;
+        if (!o || x.da[r] > o.da[r]) o = x;
+      });
+      if (!o || falta[r] < o.da[r]) continue; // no vale ni un trato
+      var mejor = null, peores = 0;
+      for (var f = 1; f <= 4; f++) {
+        var pasos = pasosRaza(o, r, falta[r] * f / 4);
+        var its = items.slice(0, -1).concat(pasos.map(itemTrato)).concat(items.slice(-1)).map(function (x) { return Object.assign({}, x); });
+        var t = tcomp(simular(M, its));
+        await esperar();
+        var ref = mejor ? mejor.t : t0;
+        if (t < ref - 60 && t < t0 * (1 - A.AYUDA_MIN_PCT)) { mejor = { pasos: pasos, t: t }; peores = 0; }
+        else if (++peores >= 2) break;
+      }
+      if (!mejor) continue;
+      mejor.pasos.forEach(function (s) { s.ahorro = (t0 - mejor.t) / mejor.pasos.length; });
+      elegidos = elegidos.concat(mejor.pasos);
+      items = items.slice(0, -1).concat(mejor.pasos.map(itemTrato)).concat(items.slice(-1)); t0 = mejor.t;
+    }
+    return elegidos.length ? { pasos: elegidos, items: items, t: t0 } : null;
+  }
+
   // =================== QUE NO SE ACABE NADA ===================
   // ¿el edificio consume algo que no depende de gatitos y ya va bajando (o quedaría bajando)?
   function consumeSinSostener(b, M, siempre) {
@@ -1312,6 +1346,9 @@
       items = itemsAlm.concat(pasosPostes.map(function (x) { return { p: x.p }; })).concat(pasoBarcos.map(function (x) { return { p: x.p, gana: x.gana }; }))
         .concat(tratos.map(itemTrato)).concat(otrosIt).concat([{ p: pMeta }]);
     }
+    // ¿conviene comprar a otras razas lo que tarda en entrar? (iron a los Griffins o las Zebras, etc.)
+    var trRec = await planTratosRecurso(M, items, tAhora);
+    if (trRec) { otros = otros.concat(trRec.pasos); items = trRec.items; tAhora = trRec.t; }
     // el resto de la cola: las ayudas se eligen para terminar la cola entera antes, sin atrasar esta meta
     var sig = itemsSiguientes(siguientes, items.map(function (x) { return x.p; }), alm.extra, M);
     var ayudas = junta ? [] : await planAyudas(M, items, tAhora, sig);
@@ -1326,7 +1363,7 @@
     var itemsD = ayD.map(function (a) { return { p: a.p, M: a.M }; });
     var fest = junta ? null : evaluarFestival(M, itemsF.concat(itemsD).concat(sig));
     if (fest && fest.conviene) { itemsF = [Object.assign({}, fest.item)].concat(itemsF); pasos.unshift(pasoFestival(fest)); }
-    var fin = (ayA.length || barcos || nSost || (fest && fest.conviene)) ? simular(M, itemsF) : base;
+    var fin = (ayA.length || barcos || postes || trRec || nSost || (fest && fest.conviene)) ? simular(M, itemsF) : base;
     itemsF = itemsF.concat(itemsD);
     // tiempos de las metas siguientes, haciendo la cola en orden (desde ahora)
     var tCola = {};
@@ -1807,7 +1844,7 @@
     var dip = game.diplomacy, max = dip.getMaxTradeAmt(race) || 0, n = Math.min(p.k, max);
     // titanium lleno (2026-11-21, juntando uranium: 14.5K/14.5K y seguía comerciando con las Zebras): el titanium que no cabe
     // se pierde. Solo los tratos que caben; si no cabe ninguno, primero un paso que gaste titanium (Dragons) y después estas Zebras
-    var tiR = R("titanium"), z0 = race.name === "zebras" ? zebras() : null;
+    var tiR = R("titanium"), z0 = race.name === "zebras" && (p.motivo || "titanium") === "titanium" ? zebras() : null;
     if (z0 && z0.ti > 0 && tiR.maxValue > 0) {
       var cabe = Math.floor((tiR.maxValue - tiR.value) / z0.ti);
       if (cabe < 1) {
