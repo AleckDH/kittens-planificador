@@ -31,6 +31,7 @@
     ATASCO_SEG: 120,       // si el paso actual no avanza en este tiempo: aviso con lo que falta según el juego…
     ATASCO_RECALC_SEG: 600, // …y recalcula (como mucho una vez cada tanto, para no quedar en un bucle)
     LIMPIA_MIN_PCT: 0.01,  // medioambiente: el modo edificios prefiere un edificio que baje al menos este % de la pollution que entra
+    POL_SEGURA_PCT: 0.8,   // medioambiente: un edificio que contamina vale si el equilibrio queda bajo este % del punto donde la pollution empieza a dañar
     EDIFICIOS_HORAS: 6,    // modo edificios: solo considera los que se alcanzan en este tiempo
     EDIFICIOS_EXCLUIR: ["unicornPasture"] // la Unicorn Pasture la decide "Invertir unicorns"
     // (2026-11-19: se sacó la regla de no comprar edificios con titanium: si llega antes a la meta, se gasta)
@@ -40,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 recolectar 3"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 edificios 1"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1217,7 +1218,18 @@
     try { var b0 = polucionBase(); v = conEdificio(name, polucionBase) - b0; } catch (e) {}
     return (cachePol[name] = Math.abs(v) < 1e-9 ? 0 : v);
   }
-  function contamina(name) { return !!d.on.verde && deltaPolucion(name) > 0; }
+  // contamina = sube la pollution Y el equilibrio (entra ÷ lo que limpian las plantas) llegaría a donde empieza a dañar.
+  // En el juego (buildings.js, calculatePollutionEffects) nada pasa bajo la mitad del nivel 1 (getPollutionLevelBase() / 2 = 5 M).
+  // Antes bastaba con subirla: tras el reset la Mine (+0,08) quedaba fuera aunque el equilibrio era 1,6 M (2026-11-23).
+  function contamina(name) {
+    if (!d.on.verde) return false;
+    var dl = deltaPolucion(name); if (!(dl > 0)) return false;
+    try {
+      var bld = game.bld, dis = bld.pollutionEffects.pollutionDissipationRatio;
+      if (!dis) return true; // sin plantas que limpien, todo se acumula
+      return (polucionBase() + dl) / dis >= bld.getPollutionLevelBase() / 2 * A.POL_SEGURA_PCT;
+    } catch (e) { return true; }
+  }
   // limpia de verdad: baja al menos LIMPIA_MIN_PCT de la pollution que entra (si no, se comprarían Solar Farms sin fin)
   function limpiaBastante(name) {
     if (!d.on.verde) return false;
@@ -1235,9 +1247,17 @@
   }
   // meta general (pedido el 2026-11-19): el modo edificios solo compra lo que sirve para investigar: produce o guarda algo
   // que piden las investigaciones/mejoras, o suma gatitos. Nada que solo dé felicidad (Amphitheatre sin manuscripts pendientes…)
+  // los edificios con etapas (Library, Amphitheatre, Pasture, Aqueduct) tienen los efectos en stages[stage]: sin esto la
+  // Library no servía "para nada" y el modo edificios compraba Barns (2026-11-23, tras el reset)
+  function efectosEdificio(b) {
+    var st = b.stages && b.stages[b.stage || 0];
+    return Object.assign({}, b.effects || {}, b.effectsCalculated || {}, (st && st.effects) || {});
+  }
   function sirveInvestigar(b, nec) {
-    var ef = Object.assign({}, b.effects || {}, b.effectsCalculated || {});
+    var ef = efectosEdificio(b);
     if ((ef.maxKittens || 0) > 0) return true; // más gatitos: más de todo
+    // más bono de fabricación (Workshop) sirve si lo que se investiga pide algo fabricado (beam, slab, plate…)
+    if ((ef.craftRatio || 0) > 0 && Object.keys(nec).some(function (r) { try { return r !== "wood" && !!game.workshop.getCraft(r); } catch (e) { return false; } })) return true;
     return Object.keys(ef).some(function (k) { return (ef[k] || 0) > 0 && Object.keys(nec).some(function (r) { return k.indexOf(r) === 0; }); });
   }
   // candidatos: edificios desbloqueados que caben en el almacenamiento, ordenados por cuánto tardan
