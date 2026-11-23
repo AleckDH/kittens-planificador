@@ -20,6 +20,8 @@
     ORO_TRATOS_PCT: 0.95,  // con el gold a este % del tope, el sobrante se cambia por lo que falte (o titanium)
     ORO_DEJAR_PCT: 0.8,    // …y se deja este % del tope de gold guardado
     ORO_RENTABLE_PCT: 0.8, // tratos rentables (idea de Kitten Scientists): solo con el gold por encima de este % del tope
+    RECOLECTAR_POR_SEG: 10, // "Gather catnip" automático (pedido el 2026-11-23, tras un reset): clics por segundo
+    RECOLECTAR_HASTA: 50,   // solo mientras el catnip entra a menos de esto por segundo (después los clics no suman nada)
     AYUDA_MIN_PCT: 0.03,   // un edificio que ayuda debe ahorrar al menos 1 min y este % del tiempo total
     CATNIP_MIN_REFINAR: 0.95, // nunca se refina catnip por debajo de este % del tope (ni para pagar tratos)
     FABRICAR_PCT: 0.05,    // beam/slab/plate al llenarse: cada segundo usa este % del material
@@ -37,16 +39,16 @@
   // ======================================================
   function tps() { return game.getTicksPerSecondUI ? game.getTicksPerSecondUI() : (game.ticksPerSecond || 5); } // velocidad real (con aceleración)
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
-  VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.caja) v.caja.remove(); });
+  VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 tratos iron"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 recolectar"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
     try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
   }
-  d.on = Object.assign({ cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
+  d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = d.log || [];
   d.cola = d.cola || [];        // cola: varias metas, una tras otra [{type, name, label}]
@@ -2331,6 +2333,7 @@
   }
   // [opción, nombre corto, explicación (tooltip)]
   var FUN = [
+    ["recolectar", "Recolectar catnip", "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo (+1 catnip c/u) mientras el catnip entra a menos de " + A.RECOLECTAR_HASTA + "/s y no está lleno. Sirve al empezar una partida; después no suma nada."],
     ["cielo", "Observe the sky", "Pulsa el botón del cielo cuando aparece."],
     ["refinar", "Refinar catnip", "Con el catnip al 99 %, refina de a 5 (en invierno aguanta con lo guardado)."],
     ["cazar", "Cazar", "Caza cuando el catpower se llena o el plan necesita furs/ivory. Deja " + A.RESERVA_CAZA + " de catpower."],
@@ -2653,7 +2656,7 @@
     var a = e.target.getAttribute && e.target.getAttribute("data-a"); if (!a || calculando) return;
     var i = +(e.target.getAttribute("data-i") || 0);
     try {
-      if (a === "x") { clearInterval(timer); caja.remove(); return; }
+      if (a === "x") { clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); return; }
       var cambioCola = false;
       if (a === "juntar") { await empezarJuntar(document.getElementById("kgP_rec").value); guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "colaAgregar") {
@@ -2799,7 +2802,16 @@
     }
   }, 1000);
 
-  window.__kgPlan = { timer: timer, caja: caja, d: d, _test: { simular: simular, calcularPlan: calcularPlan, medirSeguro: medirSeguro, opcionesUnicornio: opcionesUnicornio, reservas: reservas, caza: caza, zebras: zebras, pasosComercio: pasosComercio, infoDatos: infoDatos,
+  // "Gather catnip" automático: al empezar una partida es casi todo el catnip (un Catnip Field da ~0,6/s)
+  var timerRecolectar = setInterval(function () {
+    try {
+      if (!d.on.recolectar || !game.bld || !game.bld.gatherCatnip) return;
+      var c = R("catnip"); if (!c || (c.maxValue > 0 && c.value >= c.maxValue)) return;
+      if ((game.getResourcePerTick("catnip", true) || 0) * tps() >= A.RECOLECTAR_HASTA) return;
+      game.bld.gatherCatnip();
+    } catch (e) { }
+  }, Math.round(1000 / A.RECOLECTAR_POR_SEG));
+  window.__kgPlan = { timer: timer, timerRecolectar: timerRecolectar, caja: caja, d: d, _test: { simular: simular, calcularPlan: calcularPlan, medirSeguro: medirSeguro, opcionesUnicornio: opcionesUnicornio, reservas: reservas, caza: caza, zebras: zebras, pasosComercio: pasosComercio, infoDatos: infoDatos,
     planBarcos: planBarcos, efectoFestival: efectoFestival, festivalQuiere: festivalQuiere, oportunidad: oportunidad, lleno: lleno, infoResumen: infoResumen,
     mantenimiento: mantenimiento, oroATitanio: oroATitanio, asignar: asignar, politica: politica,
     rankingEdificios: rankingEdificios, siguienteEdificio: siguienteEdificio,
