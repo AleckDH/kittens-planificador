@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 edificios 1"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 edificios 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -629,8 +629,10 @@
   }
   function vigilarApagados() {
     d.apagadosMano = d.apagadosMano || {};
-    var cambio = false, primera = !onPrev; onPrev = onPrev || {};
+    var cambio = false, limpio = false, primera = !onPrev; onPrev = onPrev || {};
     game.bld.buildingsData.forEach(function (b) {
+      // si no hay ninguno apagado, no está "apagado por ti" (tras un reset quedaban Pasture, Aqueduct, Mint… de la partida anterior)
+      if (d.apagadosMano[b.name] && !(b.val > 0 && typeof b.on === "number" && b.on < b.val)) { delete d.apagadosMano[b.name]; limpio = true; }
       if (typeof b.on !== "number") return;
       var antes = onPrev[b.name]; onPrev[b.name] = { on: b.on, val: b.val };
       var nom = etiqueta("buildings", b.name);
@@ -647,7 +649,7 @@
         anotar("Encendiste " + nom + ": vuelvo a mantenerlo y recalculo");
       }
     });
-    if (cambio) { guardar(); recalcularPorApagado(); }
+    if (cambio) { guardar(); recalcularPorApagado(); } else if (limpio) guardar();
   }
   function recalcularPorApagado() {
     ultimoReparto = -999;
@@ -1253,9 +1255,12 @@
     var st = b.stages && b.stages[b.stage || 0];
     return Object.assign({}, b.effects || {}, b.effectsCalculated || {}, (st && st.effects) || {});
   }
-  function sirveInvestigar(b, nec) {
+  function sirveInvestigar(b, nec, M) {
     var ef = efectosEdificio(b);
     if ((ef.maxKittens || 0) > 0) return true; // más gatitos: más de todo
+    // más catnip (Catnip Field, Aqueduct) o menos consumo (Pasture) sirve si hay farmers fijos: libera gatitos para la meta
+    // (2026-11-23, tras el reset: nunca los compraba porque ninguna investigación pide catnip)
+    if (M && M.nFijos > 0 && ((ef.catnipPerTickBase || 0) > 0 || (ef.catnipRatio || 0) > 0 || (ef.catnipDemandRatio || 0) < 0)) return true;
     // más bono de fabricación (Workshop) sirve si lo que se investiga pide algo fabricado (beam, slab, plate…)
     if ((ef.craftRatio || 0) > 0 && Object.keys(nec).some(function (r) { try { return r !== "wood" && !!game.workshop.getCraft(r); } catch (e) { return false; } })) return true;
     return Object.keys(ef).some(function (k) { return (ef[k] || 0) > 0 && Object.keys(nec).some(function (r) { return k.indexOf(r) === 0; }); });
@@ -1267,7 +1272,7 @@
     var cands = game.bld.buildingsData.filter(function (b) {
       if (!b.unlocked || A.EDIFICIOS_EXCLUIR.indexOf(b.name) >= 0 || consumeSinSostener(b, M)) return false; // p. ej. un Magneto con el oil bajando
       if (contamina(b.name)) return false; // medioambiente: nada que suba la pollution
-      if (!sirveInvestigar(b, nec) && !limpiaBastante(b.name)) return false; // los que limpian siguen valiendo (opción "verde")
+      if (!sirveInvestigar(b, nec, M) && !limpiaBastante(b.name)) return false; // los que limpian siguen valiendo (opción "verde")
       var meta = game.bld.getBuildingExt(b.name).meta;
       if (meta.limitBuild && meta.val >= meta.limitBuild) return false;
       var p = game.bld.getPrices(b.name);
