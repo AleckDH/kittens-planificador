@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 opciones"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 sin farmers"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -352,7 +352,9 @@
     return cat.prom >= 0 && (cat.invierno >= 0 || R("catnip").value + cat.invierno * 200 >= 0);
   }
   function medirSeguro() {
-    var nF = A.FARMERS_MIN, tot = game.village.sim.kittens.length;
+    // sin Agriculture no hay oficio de farmer (2026-11-23, tras el reset: igual ponía gatitos de farmers): nadie fijo
+    var fj = game.village.getJob("farmer"); if (!fj || !fj.unlocked) return medir(0);
+    var nF = Math.min(A.FARMERS_MIN, game.village.sim.kittens.length), tot = game.village.sim.kittens.length;
     while (nF < tot && !catnipAlcanza(nF)) nF++;
     return medir(nF);
   }
