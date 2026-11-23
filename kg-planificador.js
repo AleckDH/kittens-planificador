@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 edificios 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 edificios 3"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -603,6 +603,10 @@
   // reserva de insumos que nadie gasta, para que esos edificios no se queden sin nada y se apaguen
   // la reserva nunca impide una compra que llena justo el tope
   function colPara(col, x, tope) { return Math.max(0, Math.min(col[x.name] || 0, (tope || Infinity) - x.val)); }
+  // al comprar: si el recurso igual sube (neto > 0, ya con lo que comen los Smelters), no hace falta guardar la reserva.
+  // Caso real (2026-11-23, año 35): Aqueduct 28 (~1,8 K minerals) con 3 K minerals a +86/s esperaba juntar ~1,86 K más
+  // (2 min de lo que comen 31 Smelters) antes de comprar
+  function colCompra(col, x, tope, neto) { return neto > 0 ? 0 : colPara(col, x, tope); }
   // stock sin la reserva de insumos (lo que de verdad se puede usar)
   function sinCol(st, col) { var o = Object.assign({}, st); Object.keys(col || {}).forEach(function (r) { o[r] = Math.max(0, (o[r] || 0) - col[r]); }); return o; }
   function colchonesBase() { // siempre, para lo que nunca debe dejar sin insumos a los Smelters (p. ej. hacer slabs para tratos)
@@ -803,7 +807,7 @@
         reserva[x.name] = 0; hacer(x.name, falta, 0, reserva); reserva[x.name] = x.val;
       });
       var compro = false;
-      while (k < items.length && mp >= mpPide(items[k]) - 1e-6 && items[k].p.every(function (x) { return (st[x.name] || 0) >= x.val + colPara(col, x, cap[x.name]) - 1e-6; })) {
+      while (k < items.length && mp >= mpPide(items[k]) - 1e-6 && items[k].p.every(function (x) { return (st[x.name] || 0) >= x.val + colCompra(col, x, cap[x.name], (net || {})[x.name] || 0) - 1e-6; })) {
         items[k].p.forEach(function (x) { st[x.name] -= x.val; });
         var it = items[k]; mp = Math.max(0, mp - mpPide(it));
         if (it.cap) Object.keys(it.cap).forEach(function (r) { cap[r] = (cap[r] || 0) + it.cap[r]; });
@@ -1609,7 +1613,7 @@
     p.p = precios(p.type, p.name); // precio actualizado
     fabricarHacia(p.p);
     var col = colchones(); // no deja sin insumos a Smelters, Magnetos, etc.
-    if (p.p.every(function (x) { return R(x.name).value >= x.val + colPara(col, x, R(x.name).maxValue || Infinity); })) {
+    if (p.p.every(function (x) { return R(x.name).value >= x.val + colCompra(col, x, R(x.name).maxValue || Infinity, game.getResourcePerTick(x.name, true) || 0); })) {
       if (comprar(p.type, p.name)) {
         anotar("Compré " + etiqueta(p.type, p.name) + (p.motivo !== "meta" ? " (" + (p.despues ? "para las metas siguientes" : p.motivo) + ")" : ""));
         terminarPaso(); ultimoReparto = -999;
