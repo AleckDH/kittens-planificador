@@ -1,7 +1,7 @@
 (function () {
   // ======================= AJUSTES =======================
   var A = {
-    FARMERS_MIN: 4,        // farmers fijos mínimos (sube solo si falta catnip)
+    FARMERS_MIN: 0,        // farmers fijos mínimos: 0 desde el 2026-11-23 (antes 4); los que haga falta según el catnip (catnipAlcanza)
     REPLANEAR_SEG: 30,     // cada cuántos segundos revisa el reparto mientras ejecuta
     HORAS_MAX: 168,        // límite de la simulación (7 días; avanza por saltos, así que no tarda)
     RESERVA_CAZA: 1000,    // catpower que siempre se deja
@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 sin farmers"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 farmers segun catnip"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -336,7 +336,8 @@
     });
     return { jobs: jobs, m: m, base: base, conv: conv, kit: kit, N: libres.length, fijos: fijos, nFijos: nFijos, cat: cat, caza: cz, cache: {}, mpCrudo: mpCrudo };
   }
-  // sube los farmers fijos hasta que el catnip alcance (promedio del año y reserva para el invierno)
+  // sube los farmers fijos hasta que el catnip alcance (promedio del año y reserva para el invierno): ningún gatito muere de hambre.
+  // Desde el 2026-11-23 sin mínimo fijo (antes 4): con Catnip Fields de sobra quedan 0 farmers; si falta, los que hagan falta.
   // Antes medía todo (cada gatito en cada oficio) por cada cantidad de farmers que probaba: con 12 farmers fijos
   // eran 9 mediciones completas cada 30 s. Ahora prueba solo el catnip (rápido) y mide una vez.
   function catnipAlcanza(nF) {
