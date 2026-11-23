@@ -21,7 +21,6 @@
     ORO_DEJAR_PCT: 0.8,    // …y se deja este % del tope de gold guardado
     ORO_RENTABLE_PCT: 0.8, // tratos rentables (idea de Kitten Scientists): solo con el gold por encima de este % del tope
     RECOLECTAR_POR_SEG: 10, // "Gather catnip" automático (pedido el 2026-11-23, tras un reset): clics por segundo
-    RECOLECTAR_HASTA: 50,   // solo mientras el catnip entra a menos de esto por segundo (después los clics no suman nada)
     AYUDA_MIN_PCT: 0.03,   // un edificio que ayuda debe ahorrar al menos 1 min y este % del tiempo total
     CATNIP_MIN_REFINAR: 0.95, // nunca se refina catnip por debajo de este % del tope (ni para pagar tratos)
     FABRICAR_PCT: 0.05,    // beam/slab/plate al llenarse: cada segundo usa este % del material
@@ -41,7 +40,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 farmers segun catnip"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 recolectar 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2336,7 +2335,7 @@
   }
   // [opción, nombre corto, explicación (tooltip)]
   var FUN = [
-    ["recolectar", "Recolectar catnip", "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo (+1 catnip c/u) mientras el catnip entra a menos de " + A.RECOLECTAR_HASTA + "/s y no está lleno. Sirve al empezar una partida; después no suma nada."],
+    ["recolectar", "Recolectar catnip", "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo (+1 catnip c/u) mientras el catnip no está lleno. El +X/s del juego no cuenta los clics: lo recolectado se ve en \"Estado\"."],
     ["cielo", "Observe the sky", "Pulsa el botón del cielo cuando aparece."],
     ["cazar", "Cazar", "Caza cuando el catpower se llena o el plan necesita furs/ivory. Deja " + A.RESERVA_CAZA + " de catpower."],
     ["manuscript", "Culture", "Con la culture al " + Math.round(A.CULTURA_PCT * 100) + " %: primero embassies (la más barata, mientras quepa en el tope); después manuscripts, solo si los furs no bajaron en los últimos 5 min."],
@@ -2537,6 +2536,7 @@
     // estado de los automáticos: una línea cada uno (el detalle, al pasar el mouse)
     var ests = [], apag = Object.keys(d.apagadosMano || {});
     if (apag.length) ests.push(linea("Apagados por ti", apag.map(function (n) { return etiqueta("buildings", n); }).join(", "), "No los vuelvo a encender. Si los enciendes tú, vuelvo a mantenerlos."));
+    if (d.on.recolectar && d.recolectarEstado) ests.push(linea("Recolectar", d.recolectarEstado, "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo. El +X/s del juego no cuenta los clics."));
     if (d.on.lider && d.liderEstado) ests.push(linea("Líder", d.liderEstado));
     if (d.on.oroTitanio && d.oroEstado) ests.push(linea("Gold", d.oroEstado));
     if (d.on.manuscript && d.culturaEstado) ests.push(linea("Culture", d.culturaEstado));
@@ -2826,13 +2826,18 @@
   }, 1000);
 
   // "Gather catnip" automático: al empezar una partida es casi todo el catnip (un Catnip Field da ~0,6/s)
+  // (2026-11-23: "no funciona". Ya no se corta con el catnip a 50/s: siempre recolecta mientras no esté lleno.
+  // El +X/s del juego no cuenta los clics; por eso el estado se ve en "Estado" del panel.)
+  var recolectados = 0;
   var timerRecolectar = setInterval(function () {
     try {
-      if (!d.on.recolectar || !game.bld || !game.bld.gatherCatnip) return;
-      var c = R("catnip"); if (!c || (c.maxValue > 0 && c.value >= c.maxValue)) return;
-      if ((game.getResourcePerTick("catnip", true) || 0) * tps() >= A.RECOLECTAR_HASTA) return;
-      game.bld.gatherCatnip();
-    } catch (e) { }
+      if (!d.on.recolectar) { d.recolectarEstado = null; return; }
+      if (!game.bld || !game.bld.gatherCatnip) { d.recolectarEstado = "el juego no tiene \"Gather catnip\""; return; }
+      var c = R("catnip"); if (!c) return;
+      if (c.maxValue > 0 && c.value >= c.maxValue) { d.recolectarEstado = "en pausa: el catnip está lleno"; return; }
+      game.bld.gatherCatnip(); recolectados++;
+      d.recolectarEstado = "+" + A.RECOLECTAR_POR_SEG + " catnip/s (" + num(recolectados) + " desde que cargaste el planificador)";
+    } catch (e) { d.recolectarEstado = "error: " + e.message; }
   }, Math.round(1000 / A.RECOLECTAR_POR_SEG));
   window.__kgPlan = { timer: timer, timerRecolectar: timerRecolectar, caja: caja, d: d, _test: { simular: simular, calcularPlan: calcularPlan, medirSeguro: medirSeguro, opcionesUnicornio: opcionesUnicornio, reservas: reservas, caza: caza, zebras: zebras, pasosComercio: pasosComercio, infoDatos: infoDatos,
     planBarcos: planBarcos, efectoFestival: efectoFestival, festivalQuiere: festivalQuiere, oportunidad: oportunidad, lleno: lleno, infoResumen: infoResumen,
