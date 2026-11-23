@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 recolectar"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 opciones"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -706,7 +706,7 @@
       st[prod] = (st[prod] || 0) + usa / porVez * rc.rinde;
     });
     // steel cada 60 s con el coal y el iron que el plan no necesita
-    if (d.on.steel && t - est.ultSteel >= A.STEEL_CADA_SEG && rec("steel")) {
+    if (d.on.bsp && t - est.ultSteel >= A.STEEL_CADA_SEG && rec("steel")) {
       est.ultSteel = t;
       var ins = insumo("steel"), u = Infinity;
       Object.keys(ins).forEach(function (q) { u = Math.min(u, Math.max(0, libreS(q)) / ins[q]); });
@@ -1907,7 +1907,7 @@
     vigilarApagados();
     vigilarCatnip();
     if (d.on.cielo && game.calendar.observeBtn) { var b = document.querySelector("#observeButton input"); if (b) b.click(); else game.calendar.observeHandler(); sumar("cielo", 1); }
-    if (d.on.refinar && lleno("catnip", 0.99)) fabricar("wood", 5); // refina de a 5: el catnip queda cerca del 99 % (en invierno aguanta con lo guardado)
+    if (d.on.bsp && lleno("catnip", 0.99)) fabricar("wood", 5); // refina de a 5: el catnip queda cerca del 99 % (en invierno aguanta con lo guardado)
     var fest = d.on.festival ? festivalQuiere(res) : null;
     if (fest && fest.listo) festival(resF);
     var pasoTrato = d.ejecutando && d.plan && d.plan.pasos[0] && d.plan.pasos[0].type === "trade";
@@ -1935,7 +1935,7 @@
     if (d.on.manuscript && lleno("culture", A.CULTURA_PCT) && !fest) gastarCultura(resF);
     if (d.on.oportunidad && segundos % 10 === 0) oportunidad(res);
     if (d.on.escasos && segundos % 10 === 3) encenderConsumidores();
-    if (d.on.steel && segundos % A.STEEL_CADA_SEG === 0) fabricar("steel", Infinity, res);
+    if (d.on.bsp && segundos % A.STEEL_CADA_SEG === 0) fabricar("steel", Infinity, res);
     if (d.plan && d.plan.deCola && d.ejecutando && !d.pausa && segundos % 5 === 2) prefabricarCola(res);
     if (d.on.bsp) {
       // Lo que se transforma no debe llegar al tope: si en ANTES_TOPE_SEG se llenaría, fabrica ya con el 5 % del material
@@ -2335,11 +2335,9 @@
   var FUN = [
     ["recolectar", "Recolectar catnip", "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo (+1 catnip c/u) mientras el catnip entra a menos de " + A.RECOLECTAR_HASTA + "/s y no está lleno. Sirve al empezar una partida; después no suma nada."],
     ["cielo", "Observe the sky", "Pulsa el botón del cielo cuando aparece."],
-    ["refinar", "Refinar catnip", "Con el catnip al 99 %, refina de a 5 (en invierno aguanta con lo guardado)."],
     ["cazar", "Cazar", "Caza cuando el catpower se llena o el plan necesita furs/ivory. Deja " + A.RESERVA_CAZA + " de catpower."],
     ["manuscript", "Culture", "Con la culture al " + Math.round(A.CULTURA_PCT * 100) + " %: primero embassies (la más barata, mientras quepa en el tope); después manuscripts, solo si los furs no bajaron en los últimos 5 min."],
-    ["steel", "Steel", "Cada " + A.STEEL_CADA_SEG + " s fabrica steel con el coal y el iron que el plan no necesita."],
-    ["bsp", "No llegar al tope", "Coal, wood, minerals, iron y oil nunca llegan al tope: si en " + A.ANTES_TOPE_SEG + " s se llenarían, fabrica steel, beam, slab, plate o plastic (kerosene si plastic no está desbloqueado) con el " + Math.round(A.FABRICAR_PCT * 100) + " % del material (o lo que entra en ese tiempo, si es más). Así no se pierde lo que se produce ni los Smelters trabajan para nada. Nunca toca lo que reserva el plan."],
+    ["bsp", "Refinar al tope", "Todo lo que se refina para no perder lo que se produce. Catnip: al 99 %, refina de a 5 en wood (en invierno aguanta con lo guardado; nunca bajo el " + Math.round(A.CATNIP_MIN_REFINAR * 100) + " %). Steel: cada " + A.STEEL_CADA_SEG + " s con el coal y el iron que el plan no necesita. Coal, wood, minerals, iron y oil nunca llegan al tope: si en " + A.ANTES_TOPE_SEG + " s se llenarían, fabrica steel, beam, slab, plate o plastic (kerosene si plastic no está desbloqueado) con el " + Math.round(A.FABRICAR_PCT * 100) + " % del material (o lo que entra en ese tiempo, si es más). Así no se pierde lo que se produce ni los Smelters trabajan para nada. Nunca toca lo que reserva el plan."],
     ["fe", "Fe", "Compra la mejora de religión más barata que alcance; si no conviene esperar, Praise the sun."],
     ["unicornios", "Unicorns", "Compra lo que se paga antes: Unicorn Pasture o mejoras del Ziggurat (sacrificando solo lo necesario)."],
     ["festival", "Festivales", "Desde Drama. Con un plan en marcha: simula la cola entera con y sin un festival ahora (contando lo que tardan los gatitos en juntar 1500 catpower, 5000 culture y 2500 parchment, y la producción extra durante el año que dura). Si la cola termina antes, agrega el paso \"Festival\" al principio; si no, vuelve a revisar cada 10 min. Sin plan: si sube la producción al menos 5 %."],
@@ -2351,6 +2349,28 @@
     ["edificios", "Modo edificios al terminar", "Al terminar la meta (o la cola), sigue comprando el edificio que tarde menos."],
     ["verde", "Cuidar el medioambiente", "Nunca compra edificios que suban la pollution (Mines, Quarries, Smelters, Calciners, Steamworks, Magnetos, Oil Wells, Factories sin automatización…), salvo que sean tu meta. En el modo edificios compra primero los que la bajan al menos " + Math.round(A.LIMPIA_MIN_PCT * 100) + " % (Factories automatizadas, Solar Farms, Hydro Plants, Reactors)."],
     ["polucion", "Detalle de pollution", "Al pasar el mouse sobre la pollution (arriba del juego): cuánta produce y limpia cada edificio, el nivel y sus efectos, y cuánto falta para el nivel siguiente o para llegar a cero. Basado en Kittens Pollution Tooltip de xpg (MIT). Apagarlo se nota al recargar la página."]];
+  // en "Automático" solo se ven las opciones de lo que ya está desbloqueado (pedido el 2026-11-23, tras el reset: salía
+  // "Gold → tratos" sin tener gold). Si algo falla al preguntar, se muestra.
+  function funVisible(k) {
+    try {
+      var res = function (n) { var r = R(n); return !!(r && (r.unlocked || r.value > 0)); };
+      var tec = function (n) { var t = game.science.get(n); return !!(t && t.researched); };
+      var polucion = function () { return (game.bld.cathPollution || 0) > 0 || tec("industrialization"); };
+      switch (k) {
+        case "cielo": return game.calendar.getAreAstroEventsUnlocked ? !!game.calendar.getAreAstroEventsUnlocked() : true;
+        case "cazar": return res("manpower");
+        case "manuscript": return res("culture");
+        case "fe": return res("faith");
+        case "unicornios": return res("unicorns");
+        case "festival": return tec("drama");
+        case "oportunidad": return game.bld.get("workshop").val > 0;
+        case "oroTitanio": return res("gold") && (game.diplomacy.races || []).some(function (r) { return r.unlocked; });
+        case "lider": return res("gold") && tec("civil");
+        case "verde": case "polucion": return polucion();
+        default: return true;
+      }
+    } catch (e) { return true; }
+  }
   function nombresConv(M) { return M.conv.map(function (c) { return etiqueta("buildings", c.nombre); }).join(", ") || "los conversores"; }
   function textoMant(mt) { return Object.keys(mt).map(function (j) { return mt[j] + " " + (JT[j] || j); }).join(" y "); }
   var vista = "";
@@ -2519,7 +2539,7 @@
     if (d.on.manuscript && d.culturaEstado) ests.push(linea("Culture", d.culturaEstado));
     if (infoUnicornio) ests.push(linea("Unicorns", infoUnicornio.split(" · ")[0], infoUnicornio.replace(/ · /g, "\n")));
     if (ests.length) h += det("estado", "Estado", ests.join(""), true);
-    var chk = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + FUN.map(function (f) {
+    var chk = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + FUN.filter(function (f) { return funVisible(f[0]); }).map(function (f) {
       return '<label style="cursor:help" title="' + attr(f[2]) + '"><input type="checkbox" data-k="' + f[0] + '"' + (d.on[f[0]] ? " checked" : "") + "> " + f[1] + "</label>";
     }).join("") + "</div>";
     h += det("auto", "Automático", chk, false, "", "Pasa el mouse sobre cada opción para ver qué hace");
