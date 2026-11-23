@@ -40,7 +40,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 recolectar 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-11-23 recolectar 3"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2828,15 +2828,25 @@
   // "Gather catnip" automático: al empezar una partida es casi todo el catnip (un Catnip Field da ~0,6/s)
   // (2026-11-23: "no funciona". Ya no se corta con el catnip a 50/s: siempre recolecta mientras no esté lleno.
   // El +X/s del juego no cuenta los clics; por eso el estado se ve en "Estado" del panel.)
-  var recolectados = 0;
+  // (2026-11-23, "recolectar da poco": el navegador frena los temporizadores (pestaña en segundo plano, carga del juego) y
+  // de 10 clics por segundo llegaban muchos menos. Ahora cuenta el tiempo real que pasó y hace los clics que faltan,
+  // hasta 10 s de atraso; el estado muestra lo que de verdad entró en el último minuto.)
+  var recolectados = 0, recUlt = Date.now(), recDeuda = 0, recHist = [];
   var timerRecolectar = setInterval(function () {
+    var ahora = Date.now(), dt = Math.min(10, Math.max(0, (ahora - recUlt) / 1000)); recUlt = ahora;
     try {
-      if (!d.on.recolectar) { d.recolectarEstado = null; return; }
+      if (!d.on.recolectar) { d.recolectarEstado = null; recDeuda = 0; return; }
       if (!game.bld || !game.bld.gatherCatnip) { d.recolectarEstado = "el juego no tiene \"Gather catnip\""; return; }
       var c = R("catnip"); if (!c) return;
-      if (c.maxValue > 0 && c.value >= c.maxValue) { d.recolectarEstado = "en pausa: el catnip está lleno"; return; }
-      game.bld.gatherCatnip(); recolectados++;
-      d.recolectarEstado = "+" + A.RECOLECTAR_POR_SEG + " catnip/s (" + num(recolectados) + " desde que cargaste el planificador)";
+      recDeuda += dt * A.RECOLECTAR_POR_SEG;
+      var n = Math.floor(recDeuda); recDeuda -= n;
+      var cabe = c.maxValue > 0 ? Math.max(0, Math.floor(c.maxValue - c.value)) : n;
+      n = Math.min(n, cabe);
+      for (var i = 0; i < n; i++) game.bld.gatherCatnip();
+      recolectados += n; recHist.push([ahora, n]);
+      while (recHist.length && ahora - recHist[0][0] > 60000) recHist.shift();
+      var suma = recHist.reduce(function (a, x) { return a + x[1]; }, 0), seg = Math.max(1, Math.min(60, (ahora - recHist[0][0]) / 1000));
+      d.recolectarEstado = (cabe <= 0 ? "en pausa: el catnip está lleno · " : "+" + num(suma / seg) + " catnip/s · ") + num(recolectados) + " desde que cargaste el planificador";
     } catch (e) { d.recolectarEstado = "error: " + e.message; }
   }, Math.round(1000 / A.RECOLECTAR_POR_SEG));
   window.__kgPlan = { timer: timer, timerRecolectar: timerRecolectar, caja: caja, d: d, _test: { simular: simular, calcularPlan: calcularPlan, medirSeguro: medirSeguro, opcionesUnicornio: opcionesUnicornio, reservas: reservas, caza: caza, zebras: zebras, pasosComercio: pasosComercio, infoDatos: infoDatos,
