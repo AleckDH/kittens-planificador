@@ -41,12 +41,12 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 religion y blueprints"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 religion y blueprints 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true }, d.on || {}); // las opciones nuevas vienen encendidas
@@ -2713,7 +2713,9 @@
     // al redibujar no se pierde dónde estaba el scroll (de la bitácora ni del panel)
     var lg = document.getElementById("kgP_log"), sl = lg ? lg.scrollTop : 0, sh = lg ? lg.scrollHeight : 0, sc = caja.scrollTop;
     caja.innerHTML = h;
-    var lg2 = document.getElementById("kgP_log"); if (lg2 && sl > 0) lg2.scrollTop = sl + Math.max(0, lg2.scrollHeight - sh);
+    var lg2 = document.getElementById("kgP_log");
+    if (lg && lg2 && lg.innerHTML === lg2.innerHTML) { lg2.replaceWith(lg); lg.scrollTop = sl; } // misma bitácora: se deja la que está (ni corta el arrastre)
+    else if (lg2 && sl > 0) lg2.scrollTop = sl + Math.max(0, lg2.scrollHeight - sh);
     caja.scrollTop = sc;
     if (valor) { var s2 = document.getElementById("kgP_meta"); if (s2) s2.value = valor; }
     var s3 = document.getElementById("kgP_rec"); if (s3 && valorR) s3.value = valorR;
