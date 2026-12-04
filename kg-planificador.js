@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 gasto de gold"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 bitacora y unicorns"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -50,7 +50,7 @@
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false }, d.on || {}); // las opciones nuevas vienen encendidas
-  d.log = d.log || [];
+  d.log = (d.log || []).filter(function (x) { return !/Reparto: |Plan calculado/.test(x); }); // ya no se anotan
   d.corr = d.corr || {}; // aprendido: producción real ÷ calculada, por recurso
   d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
   d.cola = d.cola || [];        // cola: varias metas, una tras otra [{type, name, label}]
@@ -111,16 +111,6 @@
   }
   // errores que no frenan nada: a la consola, una sola vez cada uno
   function callado(e) { var k = String((e && e.message) || e); callado.v = callado.v || {}; if (!callado.v[k]) { callado.v[k] = 1; console.warn("[Planificador]", e); } }
-  // en qué se va el gold (2026-12-04: decía "esperando el 80 %" y siempre había ~100): se ve en "Estado"
-  function conOro(motivo, hacer) {
-    var antes = game.resPool.get("gold").value, r = hacer(), v = antes - game.resPool.get("gold").value;
-    if (v >= 1) {
-      var l = d.oroGastos = d.oroGastos || [], u = l[0];
-      if (u && u.motivo === motivo && Date.now() - u.t < 600000) { u.v += v; u.t = Date.now(); }
-      else { l.unshift({ motivo: motivo, v: v, t: Date.now() }); l.length = Math.min(l.length, 6); }
-    }
-    return r;
-  }
   function sumar(clave, n) { if (n > 0) d.tot[clave] = (d.tot[clave] || 0) + n; } // para el resumen
   // fabrica y anota en el resumen cuánto salió de verdad
   function craftear(nombre, veces) {
@@ -155,7 +145,7 @@
   function comprar(type, name) {
     var c = cm(type, name); if (!c || !c.controller || !c.model) return false;
     try { if (c.controller.updateEnabled) c.controller.updateEnabled(c.model); } catch (e) { callado(e); }
-    var r = conOro("comprar " + etiqueta(type, name), function () { return c.controller.buyItem(c.model, { boughtByQueue: true }); });
+    var r = c.controller.buyItem(c.model, { boughtByQueue: true });
     if (r && r.itemBought) { actividad++; sumar("compras", 1); RECETAS = {}; verBld++; game.render && game.render(); return true; }
     return false;
   }
@@ -1756,8 +1746,6 @@
     M.kit.forEach(function (g, n) { poner(kittens[g.idx], asig[n]); });
     if (cambios) {
       game.village.updateResourceProduction(); game.villageTab && game.villageTab.updateTab && game.villageTab.updateTab();
-      var j = Object.keys(a)[0], mt = mantenimiento(M);
-      anotar("Reparto: " + a[j] + " gatitos a " + (JT[j] || j) + (Object.keys(mt).length ? " + " + textoMant(mt) + " para mantener " + nombresConv(M) : "") + " (" + M.nFijos + " farmers fijos)");
     }
   }
   // fabrica barcos por tandas, a medida que alcanza; devuelve true cuando ya están todos
@@ -2119,7 +2107,7 @@
       return;
     }
     var antes = {}; Object.keys(p.gana || {}).forEach(function (r) { antes[r] = R(r).value; });
-    conOro("tratos del plan con " + race.title, function () { dip.tradeMultiple(race, n); }); actividad++;
+    dip.tradeMultiple(race, n); actividad++;
     var queda = (p.k - n) / p.k; // lo que pide el paso baja con los tratos hechos (si no, reservaba gold y catpower de más)
     ["reales", "p"].forEach(function (k) { p[k] = p[k].map(function (x) { return { name: x.name, val: x.val * queda }; }); });
     var gano = {}; Object.keys(antes).forEach(function (r) { gano[r] = R(r).value - antes[r]; });
@@ -2402,7 +2390,7 @@
     if (R("gold").value - ((res || {}).gold || 0) < costo) { d.liderEstado = "rango " + L.rank + "; el próximo cuesta " + costo + " gold"; return; }
     if (v.sim.expToPromote && !v.sim.expToPromote(L.rank, L.rank + 1, L.exp)[0]) { d.liderEstado = "rango " + L.rank + "; le falta experiencia para el " + (L.rank + 1); return; }
     var antes = L.rank;
-    if (conOro("Ascender al líder", function () { return v.sim.promote(L, antes + 1); }) === 1) {
+    if (v.sim.promote(L, antes + 1) === 1) {
       sumar("ascensos", 1); anotar("Ascendí al líder a rango " + L.rank + " (" + costo + " gold)");
       d.liderEstado = "rango " + L.rank + " (ascendido " + hora() + ")";
       ultimoReparto = -999; d.reestimar = true; // produce más: volver a medir
@@ -2476,7 +2464,7 @@
     n = Math.min(n, nSlab);
     if (n < 1) return estado("el plan necesita ese gold");
     var antes = {}; Object.keys(z.da).forEach(function (r) { antes[r] = R(r).value; });
-    conOro("Gold → tratos (" + z.titulo + ")", function () { game.diplomacy.tradeMultiple(z.race, n); }); actividad++;
+    game.diplomacy.tradeMultiple(z.race, n); actividad++;
     var gano = Object.keys(antes).map(function (r) { return { r: r, v: R(r).value - antes[r] }; }).filter(function (x) { return x.v > 0; });
     sumar("tratos", n); if (z.race.name === "zebras") sumar("titanium", R("titanium").value - (antes.titanium || 0));
     var txt = gano.map(function (x) { return "+" + num(x.v) + " " + titulo(x.r); }).join(", ") || "nada (mala suerte)";
@@ -2520,7 +2508,14 @@
   }
 
   // ---------- unicornios: pasture vs mejoras del ziggurat (sacrificando) ----------
-  function unicorniosPorSeg() { return (game.calcResourcePerTick("unicorns") + game.getResourcePerTickConvertion("unicorns")) * tps(); }
+  function unicorniosPorSeg() { return (game.calcResourcePerTick("unicorns") + game.getResourcePerTickConvertion("unicorns")) * tps() + riftsPorSeg(); }
+  // unicorn rifts (js/calendar.js): cada día, con probabilidad riftChance (la da la Ivory Tower), 500 unicorns y un poco más por
+  // el bono de los Ziggurats. Sin esto la Ivory Tower se veía peor de lo que es (2026-12-04)
+  function riftsPorSeg() {
+    var perk = game.prestige.getPerk("unicornmancy");
+    var prob = (game.getEffect("riftChance") || 0) * (perk && perk.researched ? 1.1 : 1) * (1 + (game.getEffect("timeRatio") || 0) * 0.25);
+    return Math.min(1, prob) * 500 * (1 + (game.getEffect("unicornsRatioReligion") || 0) * 0.1) * tps() / (game.calendar.ticksPerDay || 10);
+  }
   function opcionesUnicornio(res) {
     var zig = game.bld.get("ziggurat").on || 0, base = unicorniosPorSeg(), ops = [];
     var pp = game.bld.get("unicornPasture");
@@ -2800,9 +2795,6 @@
     if (apag.length) ests.push(linea("Apagados por ti", apag.map(function (n) { return etiqueta("buildings", n); }).join(", "), "No los vuelvo a encender. Si los enciendes tú, vuelvo a mantenerlos."));
     if (d.on.recolectar && d.recolectarEstado) ests.push(linea("Recolectar", d.recolectarEstado, "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo. El +X/s del juego no cuenta los clics."));
     if (d.on.lider && d.liderEstado) ests.push(linea("Líder", d.liderEstado));
-    if (d.on.oroTitanio && d.oroEstado) ests.push(linea("Gold", d.oroEstado));
-    var og = d.oroGastos || [], hace = function (x) { return "hace " + tiempo(Math.max(1, (Date.now() - x.t) / 1000)); };
-    if (og.length) ests.push(linea("Gold gastado", num(og[0].v) + " en " + og[0].motivo + " (" + hace(og[0]) + ")", og.map(function (x) { return num(x.v) + " en " + x.motivo + " (" + hace(x) + ")"; }).join("\n")));
     if (d.on.manuscript && d.culturaEstado) ests.push(linea("Culture", d.culturaEstado));
     if (infoUnicornio) ests.push(linea("Unicorns", infoUnicornio.split(" · ")[0], infoUnicornio.replace(/ · /g, "\n")));
     var apr = Object.keys(d.corr).filter(function (r) { return Math.abs(d.corr[r] - 1) >= 0.03; });
@@ -2850,7 +2842,7 @@
   var ultimoHtml = "";
   async function calcularYMostrar(type, name, opts) {
     calculando = true; vista = pintarPlan(); pintar();
-    try { d.plan = await calcularPlan(type, name, opts); d.plan.calculadoEn = Date.now(); anotar("Plan calculado para " + d.plan.label); }
+    try { d.plan = await calcularPlan(type, name, opts); d.plan.calculadoEn = Date.now(); }
     finally { calculando = false; }
   }
 
