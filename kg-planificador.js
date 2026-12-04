@@ -2802,8 +2802,7 @@
     if (d.on.lider && d.liderEstado) ests.push(linea("Líder", d.liderEstado));
     if (d.on.oroTitanio && d.oroEstado) ests.push(linea("Gold", d.oroEstado));
     var og = d.oroGastos || [], hace = function (x) { return "hace " + tiempo(Math.max(1, (Date.now() - x.t) / 1000)); };
-    if (og.length) ests.push(linea("Gold gastado", num(og[0].v) + " en " + og[0].motivo + " (" + hace(og[0]) + ")", og.map(function (x) { return num(x.v) + " en " + x.motivo + " (" + hace(x) + ")"; }).join("
-")));
+    if (og.length) ests.push(linea("Gold gastado", num(og[0].v) + " en " + og[0].motivo + " (" + hace(og[0]) + ")", og.map(function (x) { return num(x.v) + " en " + x.motivo + " (" + hace(x) + ")"; }).join("\n")));
     if (d.on.manuscript && d.culturaEstado) ests.push(linea("Culture", d.culturaEstado));
     if (infoUnicornio) ests.push(linea("Unicorns", infoUnicornio.split(" · ")[0], infoUnicornio.replace(/ · /g, "\n")));
     var apr = Object.keys(d.corr).filter(function (r) { return Math.abs(d.corr[r] - 1) >= 0.03; });
