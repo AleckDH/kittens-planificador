@@ -39,15 +39,15 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 mas independiente"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 apagar y lider"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
-    festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
+    festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, apagar: true, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = (d.log || []).filter(function (x) { return !/Reparto: |Plan calculado/.test(x); }); // ya no se anotan
   d.corr = d.corr || {}; // aprendido: producción real ÷ calculada, por recurso
   d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
@@ -64,7 +64,7 @@
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 40), tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
-        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, esquina: d.esquina }));
+        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, apagadosScript: d.apagadosScript || {}, esquina: d.esquina }));
     } catch (e) { callado(e); }
   }
   function esperar() { return new Promise(function (r) { setTimeout(r, 0); }); } // deja respirar al juego
@@ -675,7 +675,11 @@
       if (d.apagadosMano[b.name] && !(b.val > 0 && typeof b.on === "number" && b.on < b.val)) { delete d.apagadosMano[b.name]; limpio = true; }
       if (typeof b.on !== "number") return;
       var antes = onPrev[b.name]; onPrev[b.name] = { on: b.on, val: b.val };
-      var nom = etiqueta("buildings", b.name);
+      var nom = etiqueta("buildings", b.name), mio = (d.apagadosScript || {})[b.name];
+      if (mio && antes && b.on > antes.on && b.val === antes.val) { // encendió ella uno que apagué yo: una hora sin tocarlo
+        delete d.apagadosScript[b.name]; (d.encendidoPorElla = d.encendidoPorElla || {})[b.name] = Date.now(); return;
+      }
+      if (primera && mio) return;
       if (primera) { // al cargar: si ya hay apagados con insumos de sobra, los apagó ella
         if (b.val && b.on < b.val && !faltaInsumo(b) && !d.apagadosMano[b.name]) { d.apagadosMano[b.name] = true; anotar("Dejo apagados los " + nom + " que están apagados"); }
         return;
@@ -701,7 +705,7 @@
   function encenderConsumidores() {
     game.bld.buildingsData.forEach(function (b) {
       if (!b.val || typeof b.on !== "number" || b.on >= b.val) return;
-      if ((d.apagadosMano || {})[b.name] || !APAGA_JUEGO[b.name]) return; // lo apagó ella (o el juego nunca lo apaga solo)
+      if ((d.apagadosMano || {})[b.name] || (d.apagadosScript || {})[b.name] || !APAGA_JUEGO[b.name]) return; // lo apagó ella (o el juego nunca lo apaga solo)
       var ef = b.effects || {}, ins = Object.keys(ef).filter(function (k) { return /PerTick(Con)?$/.test(k) && ef[k] < 0; });
       if (!ins.length) return;
       var hay = ins.every(function (k) {
@@ -1431,14 +1435,24 @@
     var ef = (b && b.effects) || {};
     return !b || Object.keys(ef).some(function (k) { return (/PerTick/.test(k) && ef[k] < 0) || (k === "energyConsumption" && ef[k] > 0); });
   }
+  // las misiones gastan mucha science: solo se hacen solas si no queda nada que investigar y alcanzar
+  function hayQueInvestigar(M) {
+    var alcanza = function (type) { return function (x) {
+      if (!x.unlocked || x.researched) return false;
+      var p = precios(type, x.name); if (!p.length || Object.keys(topeFaltante(p)).length) return false;
+      return isFinite(simular(M, [{ p: p }], null, null, A.EDIFICIOS_HORAS * 3600).t);
+    }; };
+    return game.science.techs.some(alcanza("tech")) || game.workshop.upgrades.some(alcanza("upgrades"));
+  }
   function candidatosEspacio(M) {
-    var out = [];
+    var out = [], investigar = hayQueInvestigar(M);
     ["spaceMission", "spaceBuilding"].forEach(function (type) {
       var ops = []; try { ops = game.time.queue.getQueueOptions(type) || []; } catch (e) { callado(e); }
       ops.forEach(function (o) {
         try {
           if (!o.name || yaHecha({ type: type, name: o.name })) return;
           if (type === "spaceBuilding" && consumeEspacio(o.name)) return;
+          if (type === "spaceMission" && investigar) return;
           var p = precios(type, o.name); if (!p.length || Object.keys(topeFaltante(p)).length) return;
           var lim = type === "spaceMission" ? A.EDIFICIOS_HORAS * 3600 : RELIGION_MAX_SEG;
           var t = simular(M, [{ p: p }], null, null, lim).t;
@@ -2176,10 +2190,11 @@
       d.cuentaTratos = d.cuentaTratos || {};
       Object.keys(d.ritmoTratos).forEach(function (q) { d.cuentaTratos[q] = Math.min(d.ritmoTratos[q] * 3600, (d.cuentaTratos[q] || 0) + d.ritmoTratos[q]); });
     }
-    if (d.on.lider && segundos % 10 === 5) ascenderLider(res); // antes que los tratos: el gold primero va al líder
+    if (d.on.lider) ascenderLider(res); // antes que los tratos: el gold primero va al líder
     if (d.on.bsp && !pasoTrato) oroATitanio(res); // antes de cazar, para que quede catpower
     if (d.on.explorar && segundos % 10 === 3) explorar(res); // antes de cazar
     if (d.on.equipo && segundos % 10 === 6) { elegirLider(); ascenderOtro(res); }
+    if (segundos % 120 === 40) try { revisarApagar(); } catch (e) { console.error("[Planificador apagar]", e); }
     if (d.on.cazar && juntando() !== "manpower" && (lleno("manpower", 0.99) || (necesitaCaza && d.ejecutando))) {
       var reservaCaza = A.RESERVA_CAZA + (pasoTrato ? (zebras() || { catpower: 50 }).catpower * Math.min(d.plan.pasos[0].k, 50) : 0);
       var pasoFest = d.ejecutando && d.plan && d.plan.pasos[0] && d.plan.pasos[0].type === "festival";
@@ -2430,28 +2445,82 @@
   }
 
   // ---------- el equipo: líder con el rasgo que sirve a la meta ----------
-  var JEFES = { scientist: "scientist", metallurgist: "metallurgist", chemist: "chemist", engineer: "engineer", wise: "wise", manager: "manager" };
-  function rasgoPara(P) {
-    if (P.type === "tech") return "scientist"; // las investigaciones cuestan menos science
-    if (P.type === "religion") return "wise";
-    var nom = precios(P.type, P.name).map(function (x) { return x.name; }), hay = function (l) { return l.some(function (r) { return nom.indexOf(r) >= 0; }); };
-    if (hay(["plate", "steel", "gear", "alloy"])) return "metallurgist";
-    if (hay(["concrate", "eludium", "kerosene", "thorium"])) return "chemist";
-    if (nom.some(esFab)) return "engineer";
-    return hay(["manpower", "furs", "ivory"]) ? "manager" : null;
-  }
-  // se mira una vez por meta, y solo en metas largas: cambiar a cada rato no sirve
+  // se prueba la meta con cada rasgo (el de más rango de cada uno) y se cambia solo si así llega antes (≥ 1 min y ≥ 3 %)
   var metaDeLider = null;
-  function elegirLider() {
-    var P = d.plan, v = game.village; if (!P || !d.ejecutando || P.type === "juntar" || !v.makeLeader) return;
-    var clave = P.type + "|" + P.name; if (clave === metaDeLider || !(P.sim && P.sim.t >= 600)) return;
-    metaDeLider = clave;
-    var rasgo = rasgoPara(P); if (!rasgo || !JEFES[rasgo] || (v.leader && v.leader.trait.name === rasgo)) return;
-    var cand = v.sim.kittens.filter(function (k) { return k.trait.name === rasgo; }).sort(function (a, b) { return b.rank - a.rank || b.exp - a.exp; })[0];
-    if (!cand) return;
-    v.makeLeader(cand); actividad++; ultimoReparto = -999; d.reestimar = true;
-    anotar("Líder nuevo: " + (cand.trait.title || rasgo) + " rango " + cand.rank + " (para " + P.label + ")");
+  function tiempoConLider(k) {
+    game.village.makeLeader(k); RECETAS = {}; game.updateCaches(); verBld++;
+    var M = medirSeguro();
+    return simular(M, [{ p: precios(d.plan.type, d.plan.name) }], null, null, A.HORAS_MAX * 3600).t;
   }
+  function elegirLider() {
+    var P = d.plan, v = game.village; if (!P || !d.ejecutando || P.type === "juntar" || P.metaHecha || !v.makeLeader || !v.leader) return;
+    var clave = P.type + "|" + P.name; if (clave === metaDeLider) return;
+    metaDeLider = clave;
+    var porRasgo = {};
+    v.sim.kittens.forEach(function (k) { var r = k.trait.name, m = porRasgo[r]; if (r !== "none" && (!m || k.rank > m.rank || (k.rank === m.rank && k.exp > m.exp))) porRasgo[r] = k; });
+    var antes = v.leader, base, mejor = null;
+    try {
+      base = tiempoConLider(antes);
+      Object.keys(porRasgo).forEach(function (r) {
+        if (r === antes.trait.name) return;
+        var t = tiempoConLider(porRasgo[r]);
+        if (isFinite(t) && (!mejor || t < mejor.t)) mejor = { k: porRasgo[r], t: t };
+      });
+    } finally { v.makeLeader(antes); RECETAS = {}; game.updateCaches(); verBld++; }
+    if (!mejor || !(base - mejor.t >= Math.max(60, base * A.AYUDA_MIN_PCT))) return;
+    v.makeLeader(mejor.k); RECETAS = {}; actividad++; ultimoReparto = -999; d.reestimar = true;
+    anotar("Líder nuevo: " + (mejor.k.trait.title || mejor.k.trait.name) + " rango " + mejor.k.rank + " (" + P.label + " " + textoAhorro(base - mejor.t) + ")");
+  }
+
+  // ---------- apagar edificios que consumen, si así la meta llega antes (nunca los Smelters ni lo que apagó ella) ----------
+  function consumeAlgo(b) {
+    var ef = b.effects || {};
+    return !!CONSUMO_BASE[b.name] || Object.keys(ef).some(function (k) { return ef[k] < 0 && /PerTick(Con)?$/.test(k); });
+  }
+  function ponerOn(b, on) {
+    b.on = on; onPrev = onPrev || {}; onPrev[b.name] = { on: on, val: b.val }; // que vigilarApagados no lo tome como cosa de ella
+    game.updateCaches(); verBld++;
+  }
+  function encenderLoMio(motivo) {
+    Object.keys(d.apagadosScript || {}).forEach(function (n) {
+      var b = game.bld.buildingsData.filter(function (x) { return x.name === n; })[0];
+      delete d.apagadosScript[n];
+      if (b && !(d.apagadosMano || {})[n]) { ponerOn(b, b.val); anotar("Encendí " + etiqueta("buildings", n) + (motivo ? " (" + motivo + ")" : "")); }
+    });
+  }
+  function tiempoPlan() {
+    var items = [];
+    for (var i = 0; i < d.plan.pasos.length; i++) {
+      var p = d.plan.pasos[i];
+      items.push(p.type === "trade" ? itemTrato(p) : p.type === "festival" ? { p: p.p } : { p: p.p, cap: p.cap, gana: p.gana, M: null });
+      if (p.motivo === "meta") break;
+    }
+    return simular(medirSeguro(), items, null, null, A.HORAS_MAX * 3600).t;
+  }
+  function revisarApagar() {
+    d.apagadosScript = d.apagadosScript || {};
+    if (!d.on.apagar) { encenderLoMio(); return; }
+    if (!d.plan || !d.ejecutando) { if (!d.ejecutando && !d.modoEdificios && !d.colaActiva) encenderLoMio("sin meta"); return; }
+    if (d.pausa || d.plan.type === "juntar" || !d.plan.pasos.length) return;
+    var base = tiempoPlan(), min = Math.max(60, base * A.AYUDA_MIN_PCT), mejor = null;
+    game.bld.buildingsData.forEach(function (b) {
+      var mio = d.apagadosScript[b.name];
+      if (b.name === "smelter" || !b.val || typeof b.on !== "number" || (d.apagadosMano || {})[b.name]) return;
+      if (!mio && (!b.on || !consumeAlgo(b) || Date.now() - ((d.encendidoPorElla || {})[b.name] || 0) < 3600000)) return;
+      var antes = b.on, t;
+      try { b.on = mio ? b.val : 0; game.updateCaches(); verBld++; t = tiempoPlan(); }
+      finally { b.on = antes; game.updateCaches(); verBld++; }
+      if (mio) { // ya no hace falta tenerlo apagado
+        if (isFinite(t) && !(t - base >= min / 2)) { delete d.apagadosScript[b.name]; ponerOn(b, b.val); anotar("Encendí " + etiqueta("buildings", b.name) + " (ya no hace falta apagado)"); }
+      } else if (isFinite(t) && (!isFinite(base) || base - t >= min) && (!mejor || t < mejor.t)) mejor = { b: b, t: t };
+    });
+    if (mejor) {
+      d.apagadosScript[mejor.b.name] = true; ponerOn(mejor.b, 0); ultimoReparto = -999; d.reestimar = true;
+      anotar("Apagué " + mejor.b.val + " " + etiqueta("buildings", mejor.b.name) + ": así " + d.plan.label + (isFinite(base) ? " llega " + tiempo(base - mejor.t) + " antes" : " se puede alcanzar"));
+      guardar();
+    }
+  }
+
   // con el gold todavía en el tope (después de los tratos), asciende a un gatito con experiencia y rasgo
   function ascenderOtro(res) {
     var g = R("gold"), v = game.village, civ = game.science.get("civil");
@@ -2467,7 +2536,8 @@
   function ascenderLider(res) {
     var v = game.village, L = v.leader, civ = game.science.get("civil");
     if (!L || !civ || !civ.researched || !v.sim || !v.sim.promote) return;
-    var costo = 25 * (L.rank + 1);
+    var costo = 25 * (L.rank + 1), g = R("gold");
+    if (!g.maxValue || g.value < g.maxValue * A.ORO_LLENO_PCT) { d.liderEstado = "rango " + L.rank + "; asciende cuando el gold llegue al tope"; return; }
     if (R("gold").value - ((res || {}).gold || 0) < costo) { d.liderEstado = "rango " + L.rank + "; el próximo cuesta " + costo + " gold"; return; }
     if (v.sim.expToPromote && !v.sim.expToPromote(L.rank, L.rank + 1, L.exp)[0]) { d.liderEstado = "rango " + L.rank + "; le falta experiencia para el " + (L.rank + 1); return; }
     var antes = L.rank;
@@ -2700,8 +2770,9 @@
     ["unicornios", "Unicorns", "Compra lo que se paga antes: Unicorn Pasture o mejoras del Ziggurat (sacrificando solo lo necesario)."],
     ["festival", "Festivales", "Desde Drama. Con un plan en marcha: simula la cola entera con y sin un festival ahora (contando lo que tardan los gatitos en juntar 1500 catpower, 5000 culture y 2500 parchment, y la producción extra durante el año que dura). Si la cola termina antes, agrega el paso \"Festival\" al principio; si no, vuelve a revisar cada 10 min. Sin plan: si sube la producción al menos 5 %."],
     ["oportunidad", "Oportunidad", "Mejoras del workshop con lo que sobra: recursos casi llenos o precio chico. Nunca toca lo que reserva el plan."],
+    ["apagar", "Apagar si acelera", "Cada 2 min: apaga un edificio que consume si así la meta llega al menos 1 min y 3 % antes, y lo enciende cuando ya no hace falta. Nunca los Smelters ni lo que apagas tú."],
     ["explorar", "Explorar", "Envía exploradores (1000 de catpower) cuando queda alguna raza por descubrir."],
-    ["equipo", "Equipo", "Pone de líder a un gatito con el rasgo que sirve para la meta (solo en metas de 10 min o más) y, con el gold al tope, asciende a otros."],
+    ["equipo", "Equipo", "Cambia de líder solo si con otro la meta llega al menos 1 min y 3 % antes, y, con el gold al tope, asciende a otros."],
     ["lider", "Ascender al líder", "Sube de rango al líder cuando hay gold libre (25 × rango siguiente) y le alcanza la experiencia."],
     ["escasos", "Mantener (modo edificios)", "En el modo edificios deja gatitos para que Smelters, Calciners, Mints, Magnetos… nunca se queden sin insumos, guarda " + Math.round(A.COLCHON_SEG / 60) + " min de consumo y agrega Oil Wells si baja el oil."],
     ["mantenerSiempre", "Mantener también con tus metas", "Lo mismo que \"Mantener\", pero también mientras trabaja en tus metas y en la cola: ningún edificio se queda parado. La meta tarda algo más. Necesita \"Mantener\" encendido. Se aplica al calcular (vuelve a calcular después de cambiarlo)."],
@@ -3143,7 +3214,7 @@
     var a = e.target.getAttribute && e.target.getAttribute("data-a"); if (!a || calculando) return;
     var i = +(e.target.getAttribute("data-i") || 0);
     try {
-      if (a === "x") { clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); document.removeEventListener("visibilitychange", alCambiarVista); return; }
+      if (a === "x") { encenderLoMio("cerraste el panel"); guardar(); clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); document.removeEventListener("visibilitychange", alCambiarVista); return; }
       if (a === "vueltaOk") { d.vuelta = null; pintar(); return; }
       if (a === "esquina") { d.esquina = e.target.getAttribute("data-e"); ponerEsquina(); guardar(); pintar(); return; }
       var cambioCola = false;
@@ -3371,7 +3442,7 @@
   }, Math.round(1000 / A.RECOLECTAR_POR_SEG));
   window.__kgPlan = { timer: timer, timerRecolectar: timerRecolectar, caja: caja, d: d, _test: { simular: simular, calcularPlan: calcularPlan, medirSeguro: medirSeguro, opcionesUnicornio: opcionesUnicornio, reservas: reservas, caza: caza, zebras: zebras, pasosComercio: pasosComercio, infoDatos: infoDatos,
     planBarcos: planBarcos, efectoFestival: efectoFestival, festivalQuiere: festivalQuiere, oportunidad: oportunidad, lleno: lleno, infoResumen: infoResumen,
-    explorar: explorar, elegirLider: elegirLider, rasgoPara: rasgoPara, ascenderOtro: ascenderOtro, elegirInvestigacion: elegirInvestigacion, candidatosEspacio: candidatosEspacio, gastarCultura: gastarCultura, alCambiarVista: alCambiarVista, reservas: reservas, mantenimiento: mantenimiento, oroATitanio: oroATitanio, asignar: asignar, politica: politica,
+    explorar: explorar, elegirLider: elegirLider, revisarApagar: revisarApagar, ascenderOtro: ascenderOtro, elegirInvestigacion: elegirInvestigacion, candidatosEspacio: candidatosEspacio, gastarCultura: gastarCultura, alCambiarVista: alCambiarVista, reservas: reservas, mantenimiento: mantenimiento, oroATitanio: oroATitanio, asignar: asignar, politica: politica,
     rankingEdificios: rankingEdificios, siguienteEdificio: siguienteEdificio,
     colchones: colchones, consumoPorSeg: consumoPorSeg, encenderConsumidores: encenderConsumidores,
     tratosRazas: tratosRazas, rentabilidad: rentabilidad, ascenderLider: ascenderLider, faltaPlanAhora: faltaPlanAhora,
