@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-11-23 edificios 3"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 barcos aparte"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1367,6 +1367,8 @@
     // ¿conviene fabricar barcos antes de comerciar?
     // (también en "Juntar": solo si hay tratos con las Zebras, p. ej. titanium, o uranium porque los Dragons cobran titanium)
     var barcos = await planBarcos(M, itemsAlm, tratos, pMeta, faltaTi, tAhora, otrosIt), pasoBarcos = [];
+    // en "Juntar" los barcos van aparte: no frenan los tratos mientras falta iron (2026-12-04)
+    var aparte = null; if (barcos && junta) { aparte = barcos.paso; barcos = null; }
     if (barcos) {
       tratos = barcos.tratos; pasoBarcos = [barcos.paso]; tAhora = barcos.t;
       items = itemsAlm.concat([{ p: barcos.paso.p, gana: barcos.paso.gana }])
@@ -1434,7 +1436,7 @@
     });
     var z = zebras();
     return {
-      type: type, name: name, label: etiqueta(type, name), pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
+      type: type, name: name, label: etiqueta(type, name), barcos: aparte, pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
       festival: fest, festItem: fest && fest.conviene ? fest.item : null, sigItems: sig, revisadoFest: Date.now(),
       porRec: porRec, imposible: alm.imposible, ms: Math.round(performance.now() - t0),
       tratos: tratos.reduce(function (a, s) { return a + s.k; }, 0), faltaTi: faltaTi, zebras: z,
@@ -1450,8 +1452,9 @@
     // las materias primas, en cero: así se reserva todo lo que el plan va a gastar de ellas
     var stock = {}; game.resPool.resources.forEach(function (r) { stock[r.name] = esFab(r.name) ? r.value : 0; });
     function reales(p) { return p.reales || p.p; }
-    d.plan.pasos.forEach(function (p) { reales(p).forEach(function (x) { o[x.name] = (o[x.name] || 0) + x.val; }); });
-    var bruto = faltante(stock, d.plan.pasos.map(reales));
+    var listas = d.plan.pasos.concat(d.plan.barcos ? [d.plan.barcos] : []).map(reales); // y los barcos que van aparte
+    listas.forEach(function (l) { l.forEach(function (x) { o[x.name] = (o[x.name] || 0) + x.val; }); });
+    var bruto = faltante(stock, listas);
     Object.keys(bruto).forEach(function (r) { o[r] = Math.max(o[r] || 0, bruto[r]); });
     // lo ya fabricado para las metas siguientes de la cola (plates, steel…) tampoco se gasta en otra cosa
     var fc = sinCola ? {} : fabricadosCola();
@@ -1574,8 +1577,23 @@
       anotar("Reparto: " + a[j] + " gatitos a " + (JT[j] || j) + (Object.keys(mt).length ? " + " + textoMant(mt) + " para mantener " + nombresConv(M) : "") + " (" + M.nFijos + " farmers fijos)");
     }
   }
+  // fabrica barcos por tandas, a medida que alcanza; devuelve true cuando ya están todos
+  function fabricarBarcos(p) {
+    fabricarHacia(p.p);
+    var cs = game.workshop.getCraft("ship"), n = p.veces;
+    if (cs) game.workshop.getCraftPrice(cs).forEach(function (x) { n = Math.min(n, Math.floor(R(x.name).value / x.val)); });
+    if (!(n >= 1 && craftear("ship", n))) return false;
+    p.veces -= n; p.p = p.p.map(function (x) { return { name: x.name, val: x.val / (p.veces + n) * p.veces }; });
+    anotar("Fabriqué barcos: ahora tienes " + Math.floor(R("ship").value));
+    return p.veces <= 0;
+  }
   function pasoEjecutar() {
     if (!d.plan || !d.ejecutando || d.pausa) return;
+    if (d.plan.type === "juntar") { // los barcos no son un paso: se hacen cuando hay materiales, sin frenar lo demás
+      var ib = d.plan.pasos.findIndex(function (s) { return s.type === "ship"; });
+      if (ib >= 0) { d.plan.barcos = d.plan.pasos.splice(ib, 1)[0]; ultimoReparto = -999; guardar(); }
+      if (d.plan.barcos && fabricarBarcos(d.plan.barcos)) { d.plan.barcos = null; guardar(); }
+    }
     var p = d.plan.pasos[0];
     if (!p) {
       if (!d.plan.metaHecha) { anotar((d.plan.auto ? "Edificios: listo " : "¡Meta cumplida: ") + d.plan.label + (d.plan.auto ? "" : "!")); registrarResultado(); }
@@ -1594,15 +1612,8 @@
       }
     }
     else if (p.type === "juntar") juntarPaso(p);
-    else if (p.type === "ship") { // fabricar barcos por tandas, a medida que alcanza
-      fabricarHacia(p.p);
-      var cs = game.workshop.getCraft("ship"), n = p.veces;
-      if (cs) game.workshop.getCraftPrice(cs).forEach(function (x) { n = Math.min(n, Math.floor(R(x.name).value / x.val)); });
-      if (n >= 1 && craftear("ship", n)) {
-        p.veces -= n; p.p = p.p.map(function (x) { return { name: x.name, val: x.val / (p.veces + n) * p.veces }; });
-        anotar("Fabriqué barcos: ahora tienes " + Math.floor(R("ship").value));
-        if (p.veces <= 0) { terminarPaso(); ultimoReparto = -999; guardar(); }
-      }
+    else if (p.type === "ship") {
+      if (fabricarBarcos(p)) { terminarPaso(); ultimoReparto = -999; guardar(); }
     }
     else {
     { // si falta titanium (los tratos dieron menos, o una ayuda lo pide), agrega tratos con las Zebras
@@ -1762,10 +1773,11 @@
       return f;
     });
     // un solo paso (la meta): sin lista, solo la barra (el nombre ya está arriba y en la cola)
-    if (P.pasos.length === 1 && P.pasos[0].motivo === "meta" && !hechos.length) return d.ejecutando ? progresoPaso(P.pasos[0], 0) : "";
+    if (P.pasos.length === 1 && P.pasos[0].motivo === "meta" && !hechos.length && !P.barcos) return d.ejecutando ? progresoPaso(P.pasos[0], 0) : "";
     var MAX = 5;
     h += filas.slice(0, MAX).join("");
     if (filas.length > MAX) h += det("pasosMas", (filas.length - MAX) + " más", filas.slice(MAX).join(""), false, "color:#9aa3b2;font-size:11.5px");
+    if (P.barcos) h += "<div style='color:#9aa3b2' title='Se fabrican cuando hay materiales; los tratos no esperan'>+ " + cortoPaso(P.barcos) + " aparte</div>";
     return det("pasos", "Pasos (" + P.pasos.length + ")", h, true, "", "Pasa el mouse sobre un paso para ver el detalle y sus etapas");
   }
   // barra de avance del paso actual y a qué oficio van los libres (el detalle por recurso, en el tooltip)
