@@ -19,6 +19,7 @@
     SOSTENER_MAX: 10,      // como mucho tantos edificios por recurso para que no se acabe (p. ej. Oil Wells)
     ORO_LLENO_PCT: 0.98,   // con el gold en el tope (o a ANTES_TOPE_SEG de llenarse) se gasta en tratos: parte de "Refinar al tope"
     RECOLECTAR_POR_SEG: 10, // "Gather catnip" automático (pedido el 2026-11-23, tras un reset): clics por segundo
+    LIDER_MIN_SEG: 300,    // el líder solo se cambia si ahorra al menos esto (y AYUDA_MIN_PCT)
     AYUDA_MIN_PCT: 0.03,   // un edificio que ayuda debe ahorrar al menos 1 min y este % del tiempo total
     CATNIP_MIN_REFINAR: 0.95, // nunca se refina catnip por debajo de este % del tope (ni para pagar tratos)
     FABRICAR_PCT: 0.05,    // beam/slab/plate al llenarse: cada segundo usa este % del material
@@ -39,7 +40,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 barras"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 lider 5 min"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2483,7 +2484,7 @@
         if (isFinite(t) && (!mejor || t < mejor.t)) mejor = { k: porRasgo[r], t: t };
       });
     } finally { v.makeLeader(antes); RECETAS = {}; game.updateCaches(); verBld++; }
-    if (!mejor || !(base - mejor.t >= Math.max(60, base * A.AYUDA_MIN_PCT))) return;
+    if (!mejor || !(base - mejor.t >= Math.max(A.LIDER_MIN_SEG, base * A.AYUDA_MIN_PCT))) return;
     v.makeLeader(mejor.k); RECETAS = {}; actividad++; ultimoReparto = -999; d.reestimar = true;
     anotar("Líder nuevo: " + (mejor.k.trait.title || mejor.k.trait.name) + " rango " + mejor.k.rank + " (" + P.label + " " + textoAhorro(base - mejor.t) + ")");
   }
@@ -2794,7 +2795,7 @@
     ["oportunidad", "Oportunidad", "Mejoras del workshop con lo que sobra: recursos casi llenos o precio chico. Nunca toca lo que reserva el plan."],
     ["apagar", "Apagar si acelera", "Cada 2 min: apaga un edificio que consume si así la meta llega al menos 1 min y 3 % antes, y lo enciende cuando ya no hace falta. Nunca los Smelters ni lo que apagas tú."],
     ["explorar", "Explorar", "Envía exploradores (1000 de catpower) cuando queda alguna raza por descubrir."],
-    ["equipo", "Equipo", "Cambia de líder solo si con otro la meta llega al menos 1 min y 3 % antes, y, con el gold al tope, asciende a otros."],
+    ["equipo", "Equipo", "Cambia de líder solo si con otro la meta llega al menos 5 min y 3 % antes, y, con el gold al tope, asciende a otros."],
     ["lider", "Ascender al líder", "Sube de rango al líder cuando hay gold libre (25 × rango siguiente) y le alcanza la experiencia."],
     ["escasos", "Mantener (modo edificios)", "En el modo edificios deja gatitos para que Smelters, Calciners, Mints, Magnetos… nunca se queden sin insumos, guarda " + Math.round(A.COLCHON_SEG / 60) + " min de consumo y agrega Oil Wells si baja el oil."],
     ["mantenerSiempre", "Mantener también con tus metas", "Lo mismo que \"Mantener\", pero también mientras trabaja en tus metas y en la cola: ningún edificio se queda parado. La meta tarda algo más. Necesita \"Mantener\" encendido. Se aplica al calcular (vuelve a calcular después de cambiarlo)."],
