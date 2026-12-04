@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 cola entera 3"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 religion y blueprints"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -51,6 +51,7 @@
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = d.log || [];
+  d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
   d.cola = d.cola || [];        // cola: varias metas, una tras otra [{type, name, label}]
   d.historial = d.historial || []; // metas cumplidas: tiempo estimado y real
   d.tot = d.tot || {};          // resumen: totales desde que pegaste el script
@@ -64,7 +65,7 @@
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 40), tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
-        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {} }));
+        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {} }));
     } catch (e) {}
   }
   function esperar() { return new Promise(function (r) { setTimeout(r, 0); }); } // deja respirar al juego
@@ -88,7 +89,19 @@
   }
   function textoLimite() { return A.HORAS_MAX >= 48 ? Math.round(A.HORAS_MAX / 24) + " días" : A.HORAS_MAX + " h"; }
   function hora(ts) { var t = ts ? new Date(ts) : new Date(); return ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2); }
-  function anotar(txt) { d.log.unshift(hora() + " " + txt); d.log.length = Math.min(d.log.length, 40); }
+  var ultNota = null; // {clave, linea, datos}: lo repetido se acumula en la misma línea de la bitácora
+  function anotar(txt, clave, datos) {
+    var linea = hora() + " " + txt;
+    if (clave && ultNota && ultNota.clave === clave && d.log[0] === ultNota.linea) d.log[0] = linea; else d.log.unshift(linea);
+    ultNota = clave ? { clave: clave, linea: linea, datos: datos } : null;
+    d.log.length = Math.min(d.log.length, 40);
+  }
+  function anotarTrato(raza, n, gana) { // gana: {recurso: cantidad}
+    var clave = "trato|" + raza, previo = ultNota && ultNota.clave === clave && d.log[0] === ultNota.linea ? ultNota.datos : { n: 0, gana: {} };
+    previo.n += n; Object.keys(gana).forEach(function (r) { previo.gana[r] = (previo.gana[r] || 0) + gana[r]; });
+    var txt = Object.keys(previo.gana).filter(function (r) { return Math.abs(previo.gana[r]) > 1e-6; }).map(function (r) { return "+" + num(previo.gana[r]) + " " + titulo(r); }).join(", ");
+    anotar("Comercié " + previo.n + " veces con " + raza + ": " + (txt || "nada"), clave, previo);
+  }
   function sumar(clave, n) { if (n > 0) d.tot[clave] = (d.tot[clave] || 0) + n; } // para el resumen
   // fabrica y anota en el resumen cuánto salió de verdad
   function craftear(nombre, veces) {
@@ -132,10 +145,13 @@
       if (type === "buildings") return game.bld.getBuildingExt(name).get("label") || name;
       if (type === "tech") return game.science.get(name).label;
       if (type === "upgrades") return game.workshop.get(name).label;
+      if (esReligion(type)) return (game.religion[type === "religion" ? "religionUpgrades" : type].filter(function (x) { return x.name === name; })[0] || {}).label || name;
     } catch (e) {}
     return name;
   }
 
+  var TIPOS_RELIGION = [["religion", "Religión (Order of the Sun)"], ["zigguratUpgrades", "Ziggurats"], ["transcendenceUpgrades", "Trascendencia"]];
+  function esReligion(type) { return TIPOS_RELIGION.some(function (t) { return t[0] === type; }); }
   // ---------- recetas ----------
   var RECETAS = {};
   function rec(n) {
@@ -1079,11 +1095,14 @@
 
   // tiempo de la cola entera (items termina en la meta actual; sig = las siguientes) y de esa meta sola.
   // Los tratos, barcos y Tradeposts se deciden por el de la cola: no gastar gold ahora si la segunda meta lo necesita (2026-12-04)
+  // lo que se hace para las metas siguientes no puede atrasar la actual (2026-12-04: Concrete Huts de 20 s esperaba
+  // lo de Fuel Injectors): como mucho COLA_RETRASO_PCT + 30 s sobre lo que tardaría sola
+  var topeMeta = Infinity;
   function tiempos(M, items, sig) {
     var copia = function (x) { return Object.assign({}, x); };
     var a = items.concat(sig || []).map(copia), t = tcomp(simular(M, a)), m = t;
     if (sig && sig.length) { m = a[items.length - 1].t; if (m === undefined) m = tcomp(simular(M, items.map(copia))); }
-    return { cola: t, meta: m };
+    return { cola: t, meta: m, atrasa: !!(sig && sig.length) && m > topeMeta };
   }
   // barcos: cada uno sube la probabilidad (+0,35 %) y la cantidad (+0,03) de titanium por trato.
   // Prueba fabricar más barcos antes de comerciar y se queda con la cantidad que termina antes.
@@ -1102,7 +1121,7 @@
       var tt = tiempos(M, items, sigCon(extra)), t = tt.cola;
       await esperar();
       var ref = mejor ? mejor.t : tBase;
-      if (t < ref - 60) { mejor = { paso: paso, tratos: tr, t: t, tMeta: tt.meta }; peores = 0; }
+      if (t < ref - 60 && !tt.atrasa) { mejor = { paso: paso, tratos: tr, t: t, tMeta: tt.meta }; peores = 0; }
       else if (++peores >= 2) break; // ya no mejora
     }
     if (mejor) mejor.paso.ahorro = tBase - mejor.t;
@@ -1130,7 +1149,7 @@
       var tt = tiempos(M, items, sigCon(barcos, n * sube)), t = tt.cola;
       await esperar();
       var ref = mejor ? mejor.t : tBase;
-      if (t < ref - 60) { mejor = { pasos: pasos, tratos: tr, t: t, tMeta: tt.meta, n: n, sube: n * sube }; peores = 0; }
+      if (t < ref - 60 && !tt.atrasa) { mejor = { pasos: pasos, tratos: tr, t: t, tMeta: tt.meta, n: n, sube: n * sube }; peores = 0; }
       else if (++peores >= 2) break;
     }
     if (mejor) mejor.pasos.forEach(function (x) { x.ahorro = (tBase - mejor.t) / mejor.n; x.exito = Math.min(1, z.exito + mejor.n * sube); });
@@ -1161,7 +1180,7 @@
         var tt = tiempos(M, its, sig), t = tt.cola;
         await esperar();
         var ref = mejor ? mejor.t : t0;
-        if (t < ref - 60 && t < t0 - m0 * A.AYUDA_MIN_PCT) { mejor = { pasos: pasos, t: t, tMeta: tt.meta }; peores = 0; }
+        if (t < ref - 60 && t < t0 - m0 * A.AYUDA_MIN_PCT && !tt.atrasa) { mejor = { pasos: pasos, t: t, tMeta: tt.meta }; peores = 0; }
         else if (++peores >= 2) break;
       }
       if (!mejor) continue;
@@ -1173,6 +1192,43 @@
     var gana = sumarGana(elegidos), paraCola = {};
     Object.keys(gana).forEach(function (r) { var x = gana[r] - (ahora[r] || 0); if (x > 0) paraCola[r] = x; });
     return elegidos.length ? { pasos: elegidos, items: items, t: t0, tMeta: m0, paraCola: paraCola } : null;
+  }
+
+  // Blueprints: cada trato logrado (con cualquier raza) da uno con ~10 % (+ embassies). Prueba cubrir parte de los que piden
+  // la meta y la cola comerciando, la compara con fabricarlos (science + compendiums) y se queda con lo que termina antes.
+  async function planBlueprints(M, items, tBase, tMeta, sig) {
+    var pide = 0; items.concat(sig || []).forEach(function (it) { it.p.forEach(function (x) { if (x.name === "blueprint") pide += x.val; }); });
+    var falta = pide - R("blueprint").value; if (!(falta >= 1) || !rec("blueprint")) return null;
+    var stock = {}; game.resPool.resources.forEach(function (r) { stock[r.name] = r.value; });
+    var ahora = faltante(stock, items.map(function (x) { return x.p; })), dip = game.diplomacy;
+    var info = { falta: Math.ceil(falta), fabricar: insumo("blueprint"), tFabricar: tBase }, mejor = null;
+    var opciones = tratosRazas().filter(function (o) { return o.compra !== "titanium" && !(ahora[o.compra] > 0); });
+    for (var i = 0; i < opciones.length; i++) {
+      var o = opciones[i], s = dip.getFinalStanding ? dip.getFinalStanding(o.race) : 0;
+      var prob = typeof dip.getBlueprintTradeChance === "function" ? dip.getBlueprintTradeChance(o.race) : 0.1;
+      var porTrato = (s < 0 ? Math.max(0, 1 + s) : 1) * Math.min(1, prob); if (!(porTrato > 0)) continue;
+      var ob = Object.assign({}, o, { da: { blueprint: porTrato } });
+      var prueba = [0.5, 1];
+      for (var f = 0; f < prueba.length; f++) {
+        var pasos = pasosRaza(ob, "blueprint", falta * prueba[f]), n = pasos.reduce(function (a, p) { return a + p.k; }, 0);
+        var its = items.slice(0, -1).concat(pasos.map(itemTrato)).concat(items.slice(-1));
+        var tt = tiempos(M, its, sig);
+        await esperar();
+        var cand = { pasos: pasos, items: its, t: tt.cola, tMeta: tt.meta, n: n, raza: o.titulo, gold: o.gold * n, gana: porTrato * n, porTrato: porTrato };
+        if (!info.mejor || cand.t < info.mejor.t) info.mejor = cand;
+        if (tt.cola < tBase - 60 && !tt.atrasa && (!mejor || tt.cola < mejor.t)) mejor = cand;
+      }
+    }
+    if (mejor) mejor.pasos.forEach(function (p) { p.ahorro = (tBase - mejor.t) / mejor.pasos.length; });
+    info.conviene = !!mejor;
+    return { info: info, elegido: mejor };
+  }
+  function textoBlueprints(b) {
+    if (!b) return "";
+    var fab = Object.keys(b.fabricar).map(function (r) { return num(b.fabricar[r] * b.falta) + " " + titulo(r); }).join(" + ");
+    var m = b.mejor, tip = "Fabricar " + b.falta + ": " + fab + " (cola: " + tiempo(b.tFabricar) + ")";
+    if (m) tip += "\nComerciar " + m.n + " veces con " + m.raza + ": ~" + num(m.gana) + " blueprints (" + num(m.porTrato) + " por trato, " + num(m.gold) + " gold) (cola: " + tiempo(m.t) + ")";
+    return "<div style='cursor:help;color:#9aa3b2' title=\"" + attr(tip) + "\">Blueprints (" + b.falta + "): " + (b.conviene ? "conviene comerciar" : "conviene fabricarlos") + "</div>";
   }
 
   // =================== QUE NO SE ACABE NADA ===================
@@ -1275,6 +1331,10 @@
   function sirveInvestigar(b, nec, M) {
     var ef = efectosEdificio(b);
     if ((ef.maxKittens || 0) > 0) return true; // más gatitos: más de todo
+    // Tradepost (tradeRatio): no nombra ningún recurso y nunca entraba. Sirve si algo que se investiga se consigue comerciando
+    if ((ef.tradeRatio || 0) > 0 && (game.diplomacy.races || []).some(function (ra) {
+      return ra.unlocked && ((ra.name === "zebras" && nec.titanium) || (ra.sells || []).some(function (x) { return nec[x.name]; }));
+    })) return true;
     // más catnip (Catnip Field, Aqueduct) o menos consumo (Pasture) sirve si hay farmers fijos: libera gatitos para la meta
     // (2026-11-23, tras el reset: nunca los compraba porque ninguna investigación pide catnip)
     if (M && M.nFijos > 0 && ((ef.catnipPerTickBase || 0) > 0 || (ef.catnipRatio || 0) > 0 || (ef.catnipDemandRatio || 0) < 0)) return true;
@@ -1287,7 +1347,7 @@
     var M = medirSeguro(), lista = [], nec = recursosInvestigar();
     await esperar();
     var cands = game.bld.buildingsData.filter(function (b) {
-      if (!b.unlocked || A.EDIFICIOS_EXCLUIR.indexOf(b.name) >= 0 || consumeSinSostener(b, M)) return false; // p. ej. un Magneto con el oil bajando
+      if (!b.unlocked || d.noComprar[b.name] || A.EDIFICIOS_EXCLUIR.indexOf(b.name) >= 0 || consumeSinSostener(b, M)) return false; // p. ej. un Magneto con el oil bajando
       if (contamina(b.name)) return false; // medioambiente: nada que suba la pollution
       if (!sirveInvestigar(b, nec, M) && !limpiaBastante(b.name)) return false; // los que limpian siguen valiendo (opción "verde")
       var meta = game.bld.getBuildingExt(b.name).meta;
@@ -1395,6 +1455,7 @@
     var sigCon = function (barcosMas, standing) { return itemsSiguientes(siguientes, previosSig, alm.extra, M, almSig, barcosMas, standing); };
     var sig = sigCon();
     var tiCola = sig.some(function (x) { return x.gana && x.gana.titanium > 0; }); // ¿alguna meta siguiente pide titanium?
+    topeMeta = tAhora * (1 + A.COLA_RETRASO_PCT) + 30;
     var tCol = sig.length ? tiempos(M, items, sig).cola : tAhora;
     // ¿conviene fabricar barcos antes de comerciar?
     // (también en "Juntar": solo si hay tratos con las Zebras, p. ej. titanium, o uranium porque los Dragons cobran titanium)
@@ -1416,6 +1477,8 @@
     // ¿conviene comprar a otras razas lo que tarda en entrar? (iron a los Griffins o las Zebras, etc.)
     var trRec = await planTratosRecurso(M, items, tCol, tAhora, sig);
     if (trRec) { otros = otros.concat(trRec.pasos); items = trRec.items; tAhora = trRec.tMeta; }
+    var bp = junta ? null : await planBlueprints(M, items, tCol, tAhora, sig);
+    if (bp && bp.elegido) { otros = otros.concat(bp.elegido.pasos); items = bp.elegido.items; tCol = bp.elegido.t; tAhora = bp.elegido.tMeta; }
     // las ayudas también se eligen para terminar la cola entera antes, sin atrasar esta meta
     var ayudas = junta ? [] : await planAyudas(M, items, tAhora, sig);
     // mismo orden que la simulación: primero lo que sostiene la producción, las ayudas, almacenamiento, barcos, tratos y la meta
@@ -1428,8 +1491,9 @@
     await esperar();
     var itemsD = ayD.map(function (a) { return { p: a.p, M: a.M }; });
     var fest = junta ? null : evaluarFestival(M, itemsF.concat(itemsD).concat(sig));
+    if (fest && fest.conviene && sig.length && tiempos(M, [Object.assign({}, fest.item)].concat(itemsF), sig).atrasa) fest.conviene = false;
     if (fest && fest.conviene) { itemsF = [Object.assign({}, fest.item)].concat(itemsF); pasos.unshift(pasoFestival(fest)); }
-    var fin = (ayA.length || barcos || postes || trRec || nSost || (fest && fest.conviene)) ? simular(M, itemsF) : base;
+    var fin = (ayA.length || barcos || postes || trRec || (bp && bp.elegido) || nSost || (fest && fest.conviene)) ? simular(M, itemsF) : base;
     itemsF = itemsF.concat(itemsD);
     // tiempos de las metas siguientes, haciendo la cola en orden (desde ahora)
     var tCola = {};
@@ -1467,7 +1531,7 @@
     });
     var z = zebras();
     return {
-      type: type, name: name, label: etiqueta(type, name), paraCola: trRec ? trRec.paraCola : null, barcos: aparte, pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
+      type: type, name: name, label: etiqueta(type, name), paraCola: trRec ? trRec.paraCola : null, blueprints: bp ? bp.info : null, barcos: aparte, pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
       festival: fest, festItem: fest && fest.conviene ? fest.item : null, sigItems: sig, revisadoFest: Date.now(),
       porRec: porRec, imposible: alm.imposible, ms: Math.round(performance.now() - t0),
       tratos: tratos.reduce(function (a, s) { return a + s.k; }, 0), faltaTi: faltaTi, zebras: z,
@@ -1493,12 +1557,13 @@
     // el gold de las metas siguientes tampoco se gasta en tratos sueltos ni en el líder
     var pc = (!sinCola && d.plan.paraCola) || {};
     Object.keys(pc).forEach(function (r) { o[r] = (o[r] || 0) + Math.min(pc[r], Math.max(0, R(r).value - (o[r] || 0))); });
+    var feC = sinCola ? 0 : oroCola("faith"); if (feC > 0) o.faith = (o.faith || 0) + feC;
     var oro = sinCola ? 0 : oroCola(); if (oro > 0) o.gold = Math.min(R("gold").maxValue || Infinity, (o.gold || 0) + oro);
     return o;
   }
-  function oroCola() {
+  function oroCola(res) {
     var desde = d.plan && d.plan.metaHecha ? 0 : 1; if (!d.plan || !d.plan.deCola || d.cola.length <= desde) return 0;
-    var s = 0; preciosCola(desde).forEach(function (p) { p.forEach(function (x) { if (x.name === "gold") s += x.val; }); });
+    var s = 0; preciosCola(desde).forEach(function (p) { p.forEach(function (x) { if (x.name === (res || "gold")) s += x.val; }); });
     return s;
   }
   // lo fabricado (no materias primas) que piden las metas siguientes de la cola
@@ -1624,7 +1689,7 @@
     if (cs) game.workshop.getCraftPrice(cs).forEach(function (x) { n = Math.min(n, Math.floor(R(x.name).value / x.val)); });
     if (!(n >= 1 && craftear("ship", n))) return false;
     p.veces -= n; p.p = p.p.map(function (x) { return { name: x.name, val: x.val / (p.veces + n) * p.veces }; });
-    anotar("Fabriqué barcos: ahora tienes " + Math.floor(R("ship").value));
+    anotar("Fabriqué barcos: ahora tienes " + Math.floor(R("ship").value), "barcos");
     return p.veces <= 0;
   }
   function pasoEjecutar() {
@@ -1904,6 +1969,10 @@
       var resto = P.pasos.slice(iMeta + 1).map(function (p) { return { p: p.p, M: p.M }; }); // ayudas "después"
       var ev = evaluarFestival(M, items.concat(resto).concat(P.sigItems || []));
       P.festival = ev; P.revisadoFest = Date.now();
+      if (ev && ev.conviene && P.sigItems && P.sigItems.length) { // en la cola, tampoco puede atrasar mucho la meta actual
+        var tm = function (l) { return tcomp(simular(M, l.map(function (x) { return Object.assign({}, x); }))); };
+        if (tm([ev.item].concat(items)) > tm(items) * (1 + A.COLA_RETRASO_PCT) + 30) ev.conviene = false;
+      }
       if (ev && ev.conviene) {
         P.pasos.unshift(pasoFestival(ev)); P.festItem = ev.item; items.unshift(Object.assign({}, ev.item));
         d.jobActual = null; ultimoReparto = -999;
@@ -1954,10 +2023,10 @@
     dip.tradeMultiple(race, n);
     var queda = (p.k - n) / p.k; // lo que pide el paso baja con los tratos hechos (si no, reservaba gold y catpower de más)
     ["reales", "p"].forEach(function (k) { p[k] = p[k].map(function (x) { return { name: x.name, val: x.val * queda }; }); });
-    var gano = Object.keys(antes).map(function (r) { return "+" + num(R(r).value - antes[r]) + " " + titulo(r); }).join(", ");
+    var gano = {}; Object.keys(antes).forEach(function (r) { gano[r] = R(r).value - antes[r]; });
     if (p.gana) Object.keys(p.gana).forEach(function (r) { p.gana[r] *= queda; });
     p.k -= n; p.kHechos = (p.kHechos || 0) + n; sumar("tratos", n); if ("titanium" in antes) sumar("titanium", R("titanium").value - antes.titanium);
-    anotar("Comercié " + n + " veces con " + race.title + ": " + (gano || "nada"));
+    anotarTrato(race.title, n, gano);
     if (p.k <= 0) { terminarPaso(); ultimoReparto = -999; guardar(); }
   }
 
@@ -2339,6 +2408,7 @@
     var pend = game.religion.religionUpgrades.filter(function (u) { return !u.on && game.religion.faith >= (u.faith || 0); });
     pend.sort(function (a, b) { return (a.prices[0] || {}).val - (b.prices[0] || {}).val; });
     var cand = pend[0];
+    if ((res || {}).faith > 0) return; // la faith la pide el plan o la cola: ni comprar otra cosa ni Praise
     if (cand) {
       var pr = precios("religion", cand.name);
       var feP = (pr.filter(function (x) { return x.name === "faith"; })[0] || {}).val || 0;
@@ -2347,8 +2417,7 @@
       var soloFe = pr.every(function (x) { return x.name === "faith" || libre(x.name, res) >= x.val; });
       if (feP <= f.maxValue && soloFe) return; // espera a juntar la fe
     }
-    if ((res || {}).faith > 0) return; // Praise gasta toda la faith: no si el plan la necesita
-    game.religion.praise(); sumar("praise", 1); anotar("Fe: Praise the sun (" + num(f.value) + ")");
+    game.religion.praise(); sumar("praise", 1); anotar("Fe: Praise the sun (" + num(f.value) + ")", "praise");
   }
 
   // ---------- unicornios: pasture vs mejoras del ziggurat (sacrificando) ----------
@@ -2412,7 +2481,11 @@
         return '<option value="' + v + '"' + sel + ">" + (type === "buildings" ? etiqueta(type, x.name) + " (" + x.val + ")" : x.label) + "</option>";
       }).join("") + "</optgroup>";
     }
-    return grupo("Investigaciones", techs, "tech") + grupo("Mejoras del workshop", ups, "upgrades") + grupo("Edificios", blds, "buildings");
+    var rel = TIPOS_RELIGION.map(function (t) {
+      var l = []; try { l = (game.time.queue.getQueueOptions(t[0]) || []).filter(function (o) { return o.name; }); } catch (e) {}
+      return grupo(t[1], l, t[0]);
+    }).join("");
+    return grupo("Investigaciones", techs, "tech") + grupo("Mejoras del workshop", ups, "upgrades") + grupo("Edificios", blds, "buildings") + rel;
   }
   // [opción, nombre corto, explicación (tooltip)]
   var FUN = [
@@ -2554,6 +2627,7 @@
     if (P.festival) extra.push(gris("festival: " + (P.festival.conviene ? "sí" : "no"), P.festival.conviene ? "Uno ahora " + textoAhorro(P.festival.ahorro) + " en la cola: va primero en los pasos." :
       "No conviene ahora: la cola " + (isFinite(P.festival.ahorro) && P.festival.ahorro < 0 ? "tardaría " + tiempo(-P.festival.ahorro) + " más (juntar 1500 catpower, 5000 culture y 2500 parchment cuesta más de lo que adelanta)" : "terminaría casi igual") + ". Se vuelve a revisar cada 10 min."));
     por += "<div style='margin-top:3px'>" + extra.join(gris(" · ")) + "</div>";
+    por += textoBlueprints(P.blueprints);
     h += det("porque", "Qué te frena", por, false, "", "Lo que más tarda, con todos los libres en el mejor oficio");
     // los botones del plan de la cola están en la cola; el modo edificios tiene los suyos
     if (P.auto || P.type === "juntar") h += "<div style='margin-top:6px'>" + botonesMarcha() + "</div>";
@@ -2627,16 +2701,31 @@
       return '<label style="cursor:help" title="' + attr(f[2]) + '"><input type="checkbox" data-k="' + f[0] + '"' + (d.on[f[0]] ? " checked" : "") + "> " + f[1] + "</label>";
     }).join("") + "</div>";
     h += det("auto", "Automático", chk, false, "", "Pasa el mouse sobre cada opción para ver qué hace");
+    var cuales = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + game.bld.buildingsData.filter(function (b) { return b.unlocked && A.EDIFICIOS_EXCLUIR.indexOf(b.name) < 0; }).map(function (b) {
+      return '<label><input type="checkbox" data-x="' + b.name + '"' + (d.noComprar[b.name] ? "" : " checked") + "> " + etiqueta("buildings", b.name) + "</label>";
+    }).join("") + "</div>";
+    h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
     h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
-    h += det("resumen", "Resumen", "<div style='font-size:11.5px'>" + infoResumen() + "</div>", false);
-    h += det("bitacora", "Bitácora", "<div style='font-size:11.5px;color:#c8cdd6;max-height:140px;overflow:auto'>" + (d.log.slice(0, 20).join("<br>") || "—") + "</div>", false);
+    h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#c8cdd6;max-height:90px;overflow:auto;overscroll-behavior:contain'>" + (d.log.slice(0, 20).join("<br>") || "—") + "</div>", false);
     if (h === ultimoHtml) return; // nada cambió: no se redibuja (el tooltip abierto no parpadea)
     ultimoHtml = h;
     var sel = document.getElementById("kgP_meta"), valor = sel ? sel.value : null, selR = document.getElementById("kgP_rec"), valorR = selR ? selR.value : (juntando() || "titanium");
+    // al redibujar no se pierde dónde estaba el scroll (de la bitácora ni del panel)
+    var lg = document.getElementById("kgP_log"), sl = lg ? lg.scrollTop : 0, sh = lg ? lg.scrollHeight : 0, sc = caja.scrollTop;
     caja.innerHTML = h;
+    var lg2 = document.getElementById("kgP_log"); if (lg2 && sl > 0) lg2.scrollTop = sl + Math.max(0, lg2.scrollHeight - sh);
+    caja.scrollTop = sc;
     if (valor) { var s2 = document.getElementById("kgP_meta"); if (s2) s2.value = valor; }
     var s3 = document.getElementById("kgP_rec"); if (s3 && valorR) s3.value = valorR;
   }
+  caja.addEventListener("change", function (e) {
+    var x = e.target.getAttribute && e.target.getAttribute("data-x");
+    if (x) {
+      if (e.target.checked) delete d.noComprar[x]; else d.noComprar[x] = true;
+      if (d.plan && d.plan.auto) { d.plan = null; d.ejecutando = false; ultimaBusqueda = -999; } // vuelve a elegir
+      guardar();
+    }
+  });
   caja.addEventListener("change", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-k"); if (k) { d.on[k] = e.target.checked; guardar(); } });
   // el panel se redibuja cada 2 s: recordar qué secciones dejó abiertas ("toggle" no sube, por eso se escucha en captura)
   caja.addEventListener("toggle", function (e) {
@@ -2656,6 +2745,7 @@
     try {
       if (c.type === "tech") return game.science.get(c.name).researched;
       if (c.type === "upgrades") return game.workshop.get(c.name).researched;
+      if (c.type === "religion") { var ru = game.religion.religionUpgrades.filter(function (x) { return x.name === c.name; })[0]; return !!(ru && ru.noStackable && ru.val > 0); }
     } catch (e) {}
     return false;
   }
