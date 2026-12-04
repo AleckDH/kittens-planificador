@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 cola entera 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 cola entera 3"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1169,7 +1169,10 @@
       elegidos = elegidos.concat(mejor.pasos);
       items = items.slice(0, -1).concat(mejor.pasos.map(itemTrato)).concat(items.slice(-1)); t0 = mejor.t; m0 = mejor.tMeta;
     }
-    return elegidos.length ? { pasos: elegidos, items: items, t: t0, tMeta: m0 } : null;
+    // lo comprado de más para las metas siguientes: los automáticos no lo gastan mientras tanto
+    var gana = sumarGana(elegidos), paraCola = {};
+    Object.keys(gana).forEach(function (r) { var x = gana[r] - (ahora[r] || 0); if (x > 0) paraCola[r] = x; });
+    return elegidos.length ? { pasos: elegidos, items: items, t: t0, tMeta: m0, paraCola: paraCola } : null;
   }
 
   // =================== QUE NO SE ACABE NADA ===================
@@ -1464,7 +1467,7 @@
     });
     var z = zebras();
     return {
-      type: type, name: name, label: etiqueta(type, name), barcos: aparte, pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
+      type: type, name: name, label: etiqueta(type, name), paraCola: trRec ? trRec.paraCola : null, barcos: aparte, pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
       festival: fest, festItem: fest && fest.conviene ? fest.item : null, sigItems: sig, revisadoFest: Date.now(),
       porRec: porRec, imposible: alm.imposible, ms: Math.round(performance.now() - t0),
       tratos: tratos.reduce(function (a, s) { return a + s.k; }, 0), faltaTi: faltaTi, zebras: z,
@@ -1488,6 +1491,8 @@
     var fc = sinCola ? {} : fabricadosCola();
     Object.keys(fc).forEach(function (r) { o[r] = (o[r] || 0) + Math.min(fc[r], Math.max(0, R(r).value - (o[r] || 0))); });
     // el gold de las metas siguientes tampoco se gasta en tratos sueltos ni en el líder
+    var pc = (!sinCola && d.plan.paraCola) || {};
+    Object.keys(pc).forEach(function (r) { o[r] = (o[r] || 0) + Math.min(pc[r], Math.max(0, R(r).value - (o[r] || 0))); });
     var oro = sinCola ? 0 : oroCola(); if (oro > 0) o.gold = Math.min(R("gold").maxValue || Infinity, (o.gold || 0) + oro);
     return o;
   }
