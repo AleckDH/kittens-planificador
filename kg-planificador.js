@@ -41,16 +41,17 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 orden y porques 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 cinco mejoras"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.soloCasas = g.soloCasas; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
-    festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true }, d.on || {}); // las opciones nuevas vienen encendidas
+    festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = d.log || [];
+  d.corr = d.corr || {}; // aprendido: producción real ÷ calculada, por recurso
   d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
   d.cola = d.cola || [];        // cola: varias metas, una tras otra [{type, name, label}]
   d.historial = d.historial || []; // metas cumplidas: tiempo estimado y real
@@ -59,13 +60,13 @@
   d.plan = d.plan || null;      // plan calculado
   d.ejecutando = !!d.ejecutando;
   d.pausa = !!d.pausa;
-  var segundos = 0, ultimoReparto = -999, ultimoUnicornio = -999, infoUnicornio = "", calculando = false, abiertos = {}, ultimaBusqueda = -999, ultimaReestimacion = 0, ultimaEtapa = null;
+  var actividad = 0, segundos = 0, ultimoReparto = -999, ultimoUnicornio = -999, infoUnicornio = "", calculando = false, abiertos = {}, ultimaBusqueda = -999, ultimaReestimacion = 0, ultimaEtapa = null;
   function guardar() {
     try {
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 40), tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
-        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas }));
+        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado }));
     } catch (e) {}
   }
   function esperar() { return new Promise(function (r) { setTimeout(r, 0); }); } // deja respirar al juego
@@ -119,6 +120,7 @@
     }
     var antes = R(nombre).value;
     if (game.workshop.craft(nombre, veces, true) === false) return 0;
+    actividad++;
     sumar(nombre, R(nombre).value - antes);
     return veces;
   }
@@ -142,7 +144,7 @@
     var c = cm(type, name); if (!c || !c.controller || !c.model) return false;
     try { if (c.controller.updateEnabled) c.controller.updateEnabled(c.model); } catch (e) {}
     var r = c.controller.buyItem(c.model, { boughtByQueue: true });
-    if (r && r.itemBought) { sumar("compras", 1); RECETAS = {}; verBld++; game.render && game.render(); return true; }
+    if (r && r.itemBought) { actividad++; sumar("compras", 1); RECETAS = {}; verBld++; game.render && game.render(); return true; }
     return false;
   }
   function etiqueta(type, name) {
@@ -151,12 +153,14 @@
       if (type === "buildings") return game.bld.getBuildingExt(name).get("label") || name;
       if (type === "tech") return game.science.get(name).label;
       if (type === "upgrades") return game.workshop.get(name).label;
-      if (esReligion(type)) return (game.religion[type === "religion" ? "religionUpgrades" : type].filter(function (x) { return x.name === name; })[0] || {}).label || name;
+      if (esReligion(type)) { var m = cm(type, name); return (game.time.queue.getQueueOptions(type) || []).filter(function (o) { return o.name === name; }).map(function (o) { return o.label; })[0] || (m && m.model && m.model.name) || name; }
     } catch (e) {}
     return name;
   }
 
-  var TIPOS_RELIGION = [["religion", "Religión (Order of the Sun)"], ["zigguratUpgrades", "Ziggurats"], ["transcendenceUpgrades", "Trascendencia"]];
+  var TIPOS_RELIGION = [["religion", "Religión (Order of the Sun)"], ["zigguratUpgrades", "Ziggurats"], ["transcendenceUpgrades", "Trascendencia"],
+    ["policies", "Políticas (no se deshacen)"], ["embassies", "Embassies"], ["zebraUpgrades", "Mejoras de las Zebras"], ["spaceMission", "Misiones espaciales"],
+    ["spaceBuilding", "Edificios del espacio"], ["chronoforge", "Chronoforge"], ["voidSpace", "Void"]];
   function esReligion(type) { return TIPOS_RELIGION.some(function (t) { return t[0] === type; }); }
   // ---------- recetas ----------
   var RECETAS = {};
@@ -525,6 +529,16 @@
     a[peor] = 0;
     Object.keys(mant).forEach(function (j) { a[j] = (a[j] || 0) + mant[j]; usados += mant[j]; });
     a[peor] += N - usados;
+    // en paralelo: reparte los libres entre los oficios que faltan, en proporción a lo que tarda cada uno
+    var otros = Object.keys(e.porJob);
+    if (d.on.paralelo && otros.length > 1 && e.porJob[peor] > 0) {
+      var libres = N - usados, total = otros.reduce(function (s, j) { return s + e.porJob[j]; }, 0), dados = 0;
+      otros.forEach(function (j) {
+        if (j === peor) return;
+        var n = Math.min(libres - dados - 1, Math.floor(libres * e.porJob[j] / total));
+        if (n > 0) { a[j] = (a[j] || 0) + n; a[peor] -= n; dados += n; }
+      });
+    }
     return a;
   }
   // recursos escasos: aunque la meta no los pida, se siguen produciendo porque frenan otras metas.
@@ -716,6 +730,7 @@
       Object.keys(c.ins).forEach(function (q) { net[q] = (net[q] || 0) - c.ins[q] * f; });
       Object.keys(c.outs).forEach(function (r) { net[r] = (net[r] || 0) + c.outs[r] * f; });
     });
+    if (d.on.aprender) Object.keys(d.corr).forEach(function (r) { if (net[r] > 0) net[r] *= d.corr[r]; });
     Object.keys(net).forEach(function (r) {
       if (net[r] > 0 && isFinite(cap[r]) && (st[r] || 0) >= cap[r] - 1e-6) { sobra[r] = net[r]; net[r] = 0; }
     });
@@ -1268,7 +1283,8 @@
   // y Calciners): agrega al principio del plan los edificios que más los suben por lo que cuestan (Oil Wells).
   function planSostener(M, avisos) {
     var pasos = []; if (!mantActivo()) return pasos;
-    var soloAvisar = !esAuto(); // con una meta tuya no se agregan Oil Wells (pueden tardar horas): solo se avisa
+    var soloAvisar = !esAuto() || !!d.soloCasas; // tampoco juntando gatitos (2026-12-04: Mansion de 4 h con 5 Oil Wells; la Hut, 9 min)
+    // con una meta tuya no se agregan Oil Wells (pueden tardar horas): solo se avisa
     game.resPool.resources.forEach(function (res) {
       var r = res.name, cons = consumoPorSeg(r); if (!(cons > 0)) return;
       if (mejorJob(M, r)) return; // de esos se encargan los gatitos de mantenimiento
@@ -2029,8 +2045,21 @@
     }
     return -1;
   }
+  // si falta menos de 1 min para una estación en la que ese trato da al menos 20 % más, espera
+  function esperarEstacion(race, p) {
+    try {
+      var cal = game.calendar, x = (race.sells || []).filter(function (s) { return s.name === p.motivo; })[0];
+      if (!x || !x.seasons) return null;
+      var sig = cal.seasons[(cal.season + 1) % cal.seasons.length], hoy = cal.getCurSeason().name;
+      var mas = (1 + (x.seasons[sig.name] || 0)) / (1 + (x.seasons[hoy] || 0));
+      var seg = (cal.daysPerSeason - cal.day) * cal.ticksPerDay / tps();
+      return mas >= 1.2 && seg > 0 && seg <= 60 ? { estacion: sig.title || sig.name, seg: seg, mas: mas } : null;
+    } catch (e) { return null; }
+  }
   function comerciar(p) {
     var race = game.diplomacy.get(p.name || "zebras"); if (!race || !race.unlocked) return;
+    var espera = esperarEstacion(race, p);
+    if (espera) { anotar("Espero " + espera.estacion + " (" + tiempo(espera.seg) + "): " + race.title + " dará " + Math.round((espera.mas - 1) * 100) + " % más " + titulo(p.motivo), "estacion", {}); return; }
     fabricarHacia(p.reales); // slabs
     var dip = game.diplomacy, max = dip.getMaxTradeAmt(race) || 0, n = Math.min(p.k, max);
     // titanium lleno (2026-11-21, juntando uranium: 14.5K/14.5K y seguía comerciando con las Zebras): el titanium que no cabe
@@ -2057,7 +2086,7 @@
       return;
     }
     var antes = {}; Object.keys(p.gana || {}).forEach(function (r) { antes[r] = R(r).value; });
-    dip.tradeMultiple(race, n);
+    dip.tradeMultiple(race, n); actividad++;
     var queda = (p.k - n) / p.k; // lo que pide el paso baja con los tratos hechos (si no, reservaba gold y catpower de más)
     ["reales", "p"].forEach(function (k) { p[k] = p[k].map(function (x) { return { name: x.name, val: x.val * queda }; }); });
     var gano = {}; Object.keys(antes).forEach(function (r) { gano[r] = R(r).value - antes[r]; });
@@ -2540,6 +2569,9 @@
     ["escasos", "Mantener (modo edificios)", "En el modo edificios deja gatitos para que Smelters, Calciners, Mints, Magnetos… nunca se queden sin insumos, guarda " + Math.round(A.COLCHON_SEG / 60) + " min de consumo y agrega Oil Wells si baja el oil."],
     ["mantenerSiempre", "Mantener también con tus metas", "Lo mismo que \"Mantener\", pero también mientras trabaja en tus metas y en la cola: ningún edificio se queda parado. La meta tarda algo más. Necesita \"Mantener\" encendido. Se aplica al calcular (vuelve a calcular después de cambiarlo)."],
     ["edificios", "Modo edificios al terminar", "Al terminar la meta (o la cola), sigue comprando el edificio que tarde menos."],
+    ["aprender", "Aprender", "Compara cada tanto lo que entra de verdad con lo calculado y corrige las estimaciones (wood, minerals, coal, iron, science, culture; entre ×0,7 y ×1,3)."],
+    ["paralelo", "Repartir en paralelo", "Divide a los gatitos libres entre los oficios que faltan para el paso, en vez de uno a la vez. Suele tardar parecido."],
+    ["elegir", "Elegir investigaciones solo", "Con la cola vacía, pone la investigación o mejora que más desbloquea por el tiempo que tarda. Si presionas Detener, no elige hasta que presiones Empezar o vuelvas a marcar esta opción."],
     ["verde", "Cuidar el medioambiente", "Nunca compra edificios que suban la pollution (Mines, Quarries, Smelters, Calciners, Steamworks, Magnetos, Oil Wells, Factories sin automatización…), salvo que sean tu meta. En el modo edificios compra primero los que la bajan al menos " + Math.round(A.LIMPIA_MIN_PCT * 100) + " % (Factories automatizadas, Solar Farms, Hydro Plants, Reactors)."],
     ["polucion", "Detalle de pollution", "Al pasar el mouse sobre la pollution (arriba del juego): cuánta produce y limpia cada edificio, el nivel y sus efectos, y cuánto falta para el nivel siguiente o para llegar a cero. Basado en Kittens Pollution Tooltip de xpg (MIT). Apagarlo se nota al recargar la página."]];
   // en "Automático" solo se ven las opciones de lo que ya está desbloqueado (pedido el 2026-11-23, tras el reset: salía
@@ -2738,6 +2770,8 @@
     if (d.on.oroTitanio && d.oroEstado) ests.push(linea("Gold", d.oroEstado));
     if (d.on.manuscript && d.culturaEstado) ests.push(linea("Culture", d.culturaEstado));
     if (infoUnicornio) ests.push(linea("Unicorns", infoUnicornio.split(" · ")[0], infoUnicornio.replace(/ · /g, "\n")));
+    var apr = Object.keys(d.corr).filter(function (r) { return Math.abs(d.corr[r] - 1) >= 0.03; });
+    if (d.on.aprender && apr.length) ests.push(linea("Aprendido", apr.map(function (r) { return titulo(r) + " ×" + d.corr[r].toFixed(2); }).join(", "), "Producción real ÷ calculada: las estimaciones ya lo cuentan"));
     if (ests.length) h += det("estado", "Estado", ests.join(""), true);
     var chk = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + FUN.filter(function (f) { return funVisible(f[0]); }).map(function (f) {
       return '<label style="cursor:help" title="' + attr(f[2]) + '"><input type="checkbox" data-k="' + f[0] + '"' + (d.on[f[0]] ? " checked" : "") + "> " + f[1] + "</label>";
@@ -2770,7 +2804,7 @@
       guardar();
     }
   });
-  caja.addEventListener("change", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-k"); if (k) { d.on[k] = e.target.checked; guardar(); } });
+  caja.addEventListener("change", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-k"); if (k) { d.on[k] = e.target.checked; if (k === "elegir") d.elegirParado = false; guardar(); } });
   // el panel se redibuja cada 2 s: recordar qué secciones dejó abiertas ("toggle" no sube, por eso se escucha en captura)
   caja.addEventListener("toggle", function (e) {
     var k = e.target.getAttribute && e.target.getAttribute("data-det"); if (!k) return;
@@ -2789,6 +2823,9 @@
     try {
       if (c.type === "tech") return game.science.get(c.name).researched;
       if (c.type === "upgrades") return game.workshop.get(c.name).researched;
+      if (c.type === "policies") return !!game.science.getPolicy(c.name).researched;
+      if (c.type === "spaceMission") return game.space.getProgram(c.name).val > 0;
+      if (c.type === "zebraUpgrades") return !!game.workshop.getZebraUpgrade(c.name).researched;
       if (c.type === "religion") { var ru = game.religion.religionUpgrades.filter(function (x) { return x.name === c.name; })[0]; return !!(ru && ru.noStackable && ru.val > 0); }
     } catch (e) {}
     return false;
@@ -2898,7 +2935,7 @@
   async function empezar() {
     if (!d.cola.length) return;
     if (d.plan && d.plan.auto) { d.plan = null; d.ejecutando = false; }
-    d.modoEdificios = false; d.soloCasas = false; d.colaActiva = true; d.pausa = false;
+    d.modoEdificios = false; d.soloCasas = false; d.elegirParado = false; d.colaActiva = true; d.pausa = false;
     var c0 = d.cola[0];
     // con un plan viejo (más de 1 min), lo vuelve a calcular: lo que hay cambió
     if (!(d.plan && d.plan.deCola && d.plan.type === c0.type && d.plan.name === c0.name && Date.now() - (d.plan.calculadoEn || 0) < 60000)) await calcularCola();
@@ -2908,7 +2945,7 @@
   }
   function detener() {
     var habia = d.ejecutando || d.colaActiva || d.modoEdificios;
-    d.ejecutando = false; d.colaActiva = false; d.pausa = false; d.modoEdificios = false; d.soloCasas = false;
+    d.ejecutando = false; d.colaActiva = false; d.pausa = false; d.modoEdificios = false; d.soloCasas = false; d.elegirParado = true;
     if (d.plan && (d.plan.auto || d.plan.type === "juntar")) { if (d.plan.type === "juntar") anotar("Dejé de juntar " + titulo(d.plan.name)); d.plan = null; }
     if (d.plan) d.plan.inicio = null; // al volver a empezar, el cronómetro arranca de cero
     if (habia) anotar("Detenido" + (d.cola.length ? " (la cola queda guardada)" : ""));
@@ -3074,6 +3111,41 @@
   }
 
   // =================== BUCLE ===================
+  // Aprender: en ratos de 20 s sin compras, tratos ni fabricación compara lo que entró de verdad con lo que calcula la
+  // simulación para el reparto actual, y corrige de a poco (entre ×0,7 y ×1,3)
+  var muestra = null, APRENDE = ["wood", "minerals", "coal", "iron", "science", "culture"];
+  function aprender() {
+    if (!d.on.aprender) { muestra = null; return; }
+    var m = muestra;
+    if (m && m.actividad === actividad) {
+      var seg = (Date.now() - m.t) / 1000;
+      APRENDE.forEach(function (r) {
+        var x = R(r), pred = m.pred[r] || 0; if (!x || !(pred > 0.1) || (x.maxValue > 0 && x.value >= x.maxValue * 0.99)) return;
+        var q = (x.value - m.stock[r]) / seg / pred; if (!(q > 0.4 && q < 2)) return; // un evento o un gasto: no cuenta
+        d.corr[r] = Math.max(0.7, Math.min(1.3, (d.corr[r] || 1) * 0.9 + q * 0.1));
+      });
+    }
+    var M = medirSeguro(), a = {}, fijos = {}; M.fijos.forEach(function (i) { fijos[i] = true; });
+    game.village.sim.kittens.forEach(function (k, i) { if (k.job && !fijos[i]) a[k.job] = (a[k.job] || 0) + 1; });
+    var rates = tasas(M, a), pred = Object.assign({}, rates), stock = {};
+    M.conv.forEach(function (c) { Object.keys(c.ins).forEach(function (q) { pred[q] = (pred[q] || 0) - c.ins[q]; }); Object.keys(c.outs).forEach(function (r) { pred[r] = (pred[r] || 0) + c.outs[r]; }); });
+    APRENDE.forEach(function (r) { var x = R(r); stock[r] = x ? x.value : 0; });
+    muestra = { t: Date.now(), actividad: actividad, pred: pred, stock: stock };
+  }
+  // Elegir solo: con la cola vacía, pone la investigación o mejora que más desbloquea por el tiempo que tarda
+  function elegirInvestigacion() {
+    var M = medirSeguro(), mejor = null;
+    var ver = function (type, x) {
+      var p = precios(type, x.name); if (!p.length || Object.keys(topeFaltante(p)).length) return;
+      var t = simular(M, [{ p: p }]).t; if (!isFinite(t)) return;
+      var abre = Object.keys(x.unlocks || {}).reduce(function (s, k) { return s + (x.unlocks[k].length || 0); }, 0);
+      var puntos = (1 + abre) / (t + 60);
+      if (!mejor || puntos > mejor.puntos) mejor = { type: type, name: x.name, label: x.label, puntos: puntos };
+    };
+    game.science.techs.forEach(function (x) { if (x.unlocked && !x.researched) ver("tech", x); });
+    game.workshop.upgrades.forEach(function (x) { if (x.unlocked && !x.researched) ver("upgrades", x); });
+    return mejor;
+  }
   var timer = setInterval(function () {
     segundos++;
     if (calculando) return;
@@ -3085,6 +3157,13 @@
       try { reestimar(); } catch (e) { console.error("[Planificador reestimar]", e); }
     }
     if (segundos % 60 === 30) RECETAS = {}; // el bono de fabricación sube con las mejoras y aparecen recetas nuevas (plastic, concrete…)
+    if (segundos % 20 === 7) try { aprender(); } catch (e) { console.error("[Planificador aprender]", e); }
+    if (d.on.elegir && !d.elegirParado && !d.cola.length && !d.pausa && !d.soloCasas && (!d.plan || d.plan.auto) && segundos % 60 === 5) {
+      try {
+        var el = elegirInvestigacion();
+        if (el) { d.cola.push({ type: el.type, name: el.name, label: el.label }); d.plan = null; d.ejecutando = false; d.modoEdificios = false; d.colaActiva = true; anotar("Elegí solo: " + el.label); }
+      } catch (e) { console.error("[Planificador elegir]", e); }
+    }
     if (d.colaActiva && d.cola.length && !d.ejecutando && !d.pausa && !colaIniciando && segundos - colaError >= 60) {
       // si el cálculo falla, espera 1 min antes de reintentar (antes recalculaba cada segundo y trababa el juego)
       siguienteDeCola().catch(function (e) { colaError = segundos; console.error(e); anotar("Cola: error " + e.message + " (reintento en 1 min)"); });
