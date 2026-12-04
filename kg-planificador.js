@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 cinco mejoras"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 cinco mejoras 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2443,7 +2443,7 @@
     n = Math.min(n, nSlab);
     if (n < 1) return estado("el plan necesita ese gold");
     var antes = {}; Object.keys(z.da).forEach(function (r) { antes[r] = R(r).value; });
-    game.diplomacy.tradeMultiple(z.race, n);
+    game.diplomacy.tradeMultiple(z.race, n); actividad++;
     var gano = Object.keys(antes).map(function (r) { return { r: r, v: R(r).value - antes[r] }; }).filter(function (x) { return x.v > 0; });
     sumar("tratos", n); if (z.race.name === "zebras") sumar("titanium", R("titanium").value - (antes.titanium || 0));
     var txt = gano.map(function (x) { return "+" + num(x.v) + " " + titulo(x.r); }).join(", ") || "nada (mala suerte)";
@@ -3114,10 +3114,14 @@
   // Aprender: en ratos de 20 s sin compras, tratos ni fabricación compara lo que entró de verdad con lo que calcula la
   // simulación para el reparto actual, y corrige de a poco (entre ×0,7 y ×1,3)
   var muestra = null, APRENDE = ["wood", "minerals", "coal", "iron", "science", "culture"];
+  function firmaAldea() {
+    var L = game.village.leader;
+    return game.village.sim.kittens.map(function (k) { return k.job || "-"; }).join() + "|" + game.bld.buildingsData.reduce(function (s, b) { return s + (b.on || 0); }, 0) + "|" + (L ? L.rank : "");
+  }
   function aprender() {
     if (!d.on.aprender) { muestra = null; return; }
     var m = muestra;
-    if (m && m.actividad === actividad) {
+    if (m && m.actividad === actividad && m.firma === firmaAldea()) { // si cambió el reparto, un edificio o el líder, no cuenta
       var seg = (Date.now() - m.t) / 1000;
       APRENDE.forEach(function (r) {
         var x = R(r), pred = m.pred[r] || 0; if (!x || !(pred > 0.1) || (x.maxValue > 0 && x.value >= x.maxValue * 0.99)) return;
@@ -3125,19 +3129,19 @@
         d.corr[r] = Math.max(0.7, Math.min(1.3, (d.corr[r] || 1) * 0.9 + q * 0.1));
       });
     }
-    var M = medirSeguro(), a = {}, fijos = {}; M.fijos.forEach(function (i) { fijos[i] = true; });
-    game.village.sim.kittens.forEach(function (k, i) { if (k.job && !fijos[i]) a[k.job] = (a[k.job] || 0) + 1; });
-    var rates = tasas(M, a), pred = Object.assign({}, rates), stock = {};
+    // lo calculado, con el oficio real de cada gatito (el líder rinde mucho más: no vale adivinar dónde está)
+    var M = medirSeguro(), kits = game.village.sim.kittens, pred = Object.assign({}, M.base), stock = {};
+    M.kit.forEach(function (g) { var j = kits[g.idx] && kits[g.idx].job, c = j && g.c[j]; if (c) Object.keys(c).forEach(function (r) { pred[r] = (pred[r] || 0) + c[r]; }); });
     M.conv.forEach(function (c) { Object.keys(c.ins).forEach(function (q) { pred[q] = (pred[q] || 0) - c.ins[q]; }); Object.keys(c.outs).forEach(function (r) { pred[r] = (pred[r] || 0) + c.outs[r]; }); });
     APRENDE.forEach(function (r) { var x = R(r); stock[r] = x ? x.value : 0; });
-    muestra = { t: Date.now(), actividad: actividad, pred: pred, stock: stock };
+    muestra = { t: Date.now(), actividad: actividad, pred: pred, stock: stock, firma: firmaAldea() };
   }
   // Elegir solo: con la cola vacía, pone la investigación o mejora que más desbloquea por el tiempo que tarda
   function elegirInvestigacion() {
     var M = medirSeguro(), mejor = null;
     var ver = function (type, x) {
       var p = precios(type, x.name); if (!p.length || Object.keys(topeFaltante(p)).length) return;
-      var t = simular(M, [{ p: p }]).t; if (!isFinite(t)) return;
+      var t = simular(M, [{ p: p }], null, null, A.EDIFICIOS_HORAS * 3600).t; if (!isFinite(t)) return;
       var abre = Object.keys(x.unlocks || {}).reduce(function (s, k) { return s + (x.unlocks[k].length || 0); }, 0);
       var puntos = (1 + abre) / (t + 60);
       if (!mejor || puntos > mejor.puntos) mejor = { type: type, name: x.name, label: x.label, puntos: puntos };
