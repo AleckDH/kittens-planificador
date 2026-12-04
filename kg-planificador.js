@@ -41,12 +41,12 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 religion en edificios"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 gasto de gold"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false }, d.on || {}); // las opciones nuevas vienen encendidas
@@ -67,7 +67,7 @@
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
         ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado }));
-    } catch (e) {}
+    } catch (e) { callado(e); }
   }
   function esperar() { return new Promise(function (r) { setTimeout(r, 0); }); } // deja respirar al juego
 
@@ -109,6 +109,18 @@
     var txt = Object.keys(previo.gana).filter(function (r) { return Math.abs(previo.gana[r]) > 1e-6; }).map(function (r) { return "+" + num(previo.gana[r]) + " " + titulo(r); }).join(", ");
     anotar("Comercié " + previo.n + " veces con " + raza + ": " + (txt || "nada"), clave, previo);
   }
+  // errores que no frenan nada: a la consola, una sola vez cada uno
+  function callado(e) { var k = String((e && e.message) || e); callado.v = callado.v || {}; if (!callado.v[k]) { callado.v[k] = 1; console.warn("[Planificador]", e); } }
+  // en qué se va el gold (2026-12-04: decía "esperando el 80 %" y siempre había ~100): se ve en "Estado"
+  function conOro(motivo, hacer) {
+    var antes = game.resPool.get("gold").value, r = hacer(), v = antes - game.resPool.get("gold").value;
+    if (v >= 1) {
+      var l = d.oroGastos = d.oroGastos || [], u = l[0];
+      if (u && u.motivo === motivo && Date.now() - u.t < 600000) { u.v += v; u.t = Date.now(); }
+      else { l.unshift({ motivo: motivo, v: v, t: Date.now() }); l.length = Math.min(l.length, 6); }
+    }
+    return r;
+  }
   function sumar(clave, n) { if (n > 0) d.tot[clave] = (d.tot[clave] || 0) + n; } // para el resumen
   // fabrica y anota en el resumen cuánto salió de verdad
   function craftear(nombre, veces) {
@@ -142,8 +154,8 @@
   }
   function comprar(type, name) {
     var c = cm(type, name); if (!c || !c.controller || !c.model) return false;
-    try { if (c.controller.updateEnabled) c.controller.updateEnabled(c.model); } catch (e) {}
-    var r = c.controller.buyItem(c.model, { boughtByQueue: true });
+    try { if (c.controller.updateEnabled) c.controller.updateEnabled(c.model); } catch (e) { callado(e); }
+    var r = conOro("comprar " + etiqueta(type, name), function () { return c.controller.buyItem(c.model, { boughtByQueue: true }); });
     if (r && r.itemBought) { actividad++; sumar("compras", 1); RECETAS = {}; verBld++; game.render && game.render(); return true; }
     return false;
   }
@@ -154,7 +166,7 @@
       if (type === "tech") return game.science.get(name).label;
       if (type === "upgrades") return game.workshop.get(name).label;
       if (esReligion(type)) { var m = cm(type, name); return (game.time.queue.getQueueOptions(type) || []).filter(function (o) { return o.name === name; }).map(function (o) { return o.label; })[0] || (m && m.model && m.model.name) || name; }
-    } catch (e) {}
+    } catch (e) { callado(e); }
     return name;
   }
 
@@ -173,7 +185,7 @@
         o = { porVez: {}, rinde: 1 + (game.getResCraftRatio(n) || 0) };
         game.workshop.getCraftPrice(c).forEach(function (x) { o.porVez[x.name] = x.val; });
       }
-    } catch (e) {}
+    } catch (e) { callado(e); }
     return (RECETAS[n] = o);
   }
   function esFab(n) { return n !== "wood" && !!rec(n); }
@@ -1327,7 +1339,7 @@
     if (Date.now() - cachePolT > 10000) { cachePol = {}; cachePolT = Date.now(); }
     if (name in cachePol) return cachePol[name];
     var v = 0;
-    try { var b0 = polucionBase(); v = conEdificio(name, polucionBase) - b0; } catch (e) {}
+    try { var b0 = polucionBase(); v = conEdificio(name, polucionBase) - b0; } catch (e) { callado(e); }
     return (cachePol[name] = Math.abs(v) < 1e-9 ? 0 : v);
   }
   // contamina = sube la pollution Y el equilibrio (entra ÷ lo que limpian las plantas) llegaría a donde empieza a dañar.
@@ -1409,7 +1421,7 @@
   function candidatosReligion(M) {
     var out = [];
     ["religion", "zigguratUpgrades"].forEach(function (type) {
-      var ops = []; try { ops = game.time.queue.getQueueOptions(type) || []; } catch (e) {}
+      var ops = []; try { ops = game.time.queue.getQueueOptions(type) || []; } catch (e) { callado(e); }
       ops.forEach(function (o) {
         try {
           if (!o.name || yaHecha({ type: type, name: o.name })) return;
@@ -2107,7 +2119,7 @@
       return;
     }
     var antes = {}; Object.keys(p.gana || {}).forEach(function (r) { antes[r] = R(r).value; });
-    dip.tradeMultiple(race, n); actividad++;
+    conOro("tratos del plan con " + race.title, function () { dip.tradeMultiple(race, n); }); actividad++;
     var queda = (p.k - n) / p.k; // lo que pide el paso baja con los tratos hechos (si no, reservaba gold y catpower de más)
     ["reales", "p"].forEach(function (k) { p[k] = p[k].map(function (x) { return { name: x.name, val: x.val * queda }; }); });
     var gano = {}; Object.keys(antes).forEach(function (r) { gano[r] = R(r).value - antes[r]; });
@@ -2390,7 +2402,7 @@
     if (R("gold").value - ((res || {}).gold || 0) < costo) { d.liderEstado = "rango " + L.rank + "; el próximo cuesta " + costo + " gold"; return; }
     if (v.sim.expToPromote && !v.sim.expToPromote(L.rank, L.rank + 1, L.exp)[0]) { d.liderEstado = "rango " + L.rank + "; le falta experiencia para el " + (L.rank + 1); return; }
     var antes = L.rank;
-    if (v.sim.promote(L, antes + 1) === 1) {
+    if (conOro("Ascender al líder", function () { return v.sim.promote(L, antes + 1); }) === 1) {
       sumar("ascensos", 1); anotar("Ascendí al líder a rango " + L.rank + " (" + costo + " gold)");
       d.liderEstado = "rango " + L.rank + " (ascendido " + hora() + ")";
       ultimoReparto = -999; d.reestimar = true; // produce más: volver a medir
@@ -2464,7 +2476,7 @@
     n = Math.min(n, nSlab);
     if (n < 1) return estado("el plan necesita ese gold");
     var antes = {}; Object.keys(z.da).forEach(function (r) { antes[r] = R(r).value; });
-    game.diplomacy.tradeMultiple(z.race, n); actividad++;
+    conOro("Gold → tratos (" + z.titulo + ")", function () { game.diplomacy.tradeMultiple(z.race, n); }); actividad++;
     var gano = Object.keys(antes).map(function (r) { return { r: r, v: R(r).value - antes[r] }; }).filter(function (x) { return x.v > 0; });
     sumar("tratos", n); if (z.race.name === "zebras") sumar("titanium", R("titanium").value - (antes.titanium || 0));
     var txt = gano.map(function (x) { return "+" + num(x.v) + " " + titulo(x.r); }).join(", ") || "nada (mala suerte)";
@@ -2569,7 +2581,7 @@
       }).join("") + "</optgroup>";
     }
     var rel = TIPOS_RELIGION.map(function (t) {
-      var l = []; try { l = (game.time.queue.getQueueOptions(t[0]) || []).filter(function (o) { return o.name; }); } catch (e) {}
+      var l = []; try { l = (game.time.queue.getQueueOptions(t[0]) || []).filter(function (o) { return o.name; }); } catch (e) { callado(e); }
       return grupo(t[1], l, t[0]);
     }).join("");
     return grupo("Investigaciones", techs, "tech") + grupo("Mejoras del workshop", ups, "upgrades") + grupo("Edificios", blds, "buildings") + rel;
@@ -2638,7 +2650,7 @@
         if (tn === "scientist") txt += ": investigaciones al " + Math.round(game.village.getEffectLeader(tn, [{ name: "science", val: 10000 }])[0].val / 100) + " % del precio";
         else if (tn === "wise") txt += ": fe al " + Math.round(game.village.getEffectLeader(tn, [{ name: "faith", val: 10000 }])[0].val / 100) + " % del precio";
         else txt += ": +" + Math.round(game.village.getEffectLeader(tn, 0) * 100) + " %";
-      } catch (e) {}
+      } catch (e) { callado(e); }
       if (game.village.getLeaderBonus) txt += " · produce ×" + game.village.getLeaderBonus(L.rank || 0).toFixed(2) + " en su oficio";
       h.push("Líder: " + txt);
     }
@@ -2648,7 +2660,7 @@
         for (var k = 0; k <= 9; k++) if (game.resPool.isStorageLimited(game.bld.getPrices(n, k))) break;
         return etiqueta("buildings", n) + " " + (k > 9 ? "9+" : k);
       }).join(" · "));
-    } catch (e) {}
+    } catch (e) { callado(e); }
     var z = zebras();
     if (z) h.push("Zebras: éxito " + Math.round(z.exito * 100) + " % · titanium " + Math.round(z.prob * 100) + " % de las veces, " + num(z.porTi) + " cada vez (~" + num(z.ti) + " por trato)");
     var cz = caza(); h.push("Caza: " + Math.round(cz.furs) + " furs y " + Math.round(cz.ivory) + " ivory por caza en promedio (bono " + cz.bono.toFixed(1) + ")");
@@ -2658,12 +2670,12 @@
         h.push("Festival: " + (game.calendar.festivalDays > 0 ? "en curso, quedan " + game.calendar.festivalDays + " días. " : "") +
           (top.length ? "sube " + top.map(function (r) { return titulo(r) + " +" + Math.round(ef[r] * 100) + " %"; }).join(", ") : "no sube nada medible"));
       }
-    } catch (e) {}
+    } catch (e) { callado(e); }
     try {
       var go = R("gold"), gs = (game.getResourcePerTick("gold", true) || 0) * tps();
       h.push("Gold: " + num(go.value) + " / " + num(go.maxValue) + ", " + (gs >= 0 ? "+" : "") + gs.toFixed(2) + "/s" +
         (gs > 0 && go.value < go.maxValue ? " → lleno en " + tiempo((go.maxValue - go.value) / gs) : ""));
-    } catch (e) {}
+    } catch (e) { callado(e); }
     if (d.historial.length) {
       var fh = factorHistorial();
       h.push("Estimado vs real" + (fh ? " (últimas " + fh.n + " metas: tardaron " + (fh.f >= 1 ? Math.round((fh.f - 1) * 100) + " % más" : Math.round((1 - fh.f) * 100) + " % menos") + " de lo estimado)" : "") + ": " +
@@ -2789,6 +2801,9 @@
     if (d.on.recolectar && d.recolectarEstado) ests.push(linea("Recolectar", d.recolectarEstado, "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo. El +X/s del juego no cuenta los clics."));
     if (d.on.lider && d.liderEstado) ests.push(linea("Líder", d.liderEstado));
     if (d.on.oroTitanio && d.oroEstado) ests.push(linea("Gold", d.oroEstado));
+    var og = d.oroGastos || [], hace = function (x) { return "hace " + tiempo(Math.max(1, (Date.now() - x.t) / 1000)); };
+    if (og.length) ests.push(linea("Gold gastado", num(og[0].v) + " en " + og[0].motivo + " (" + hace(og[0]) + ")", og.map(function (x) { return num(x.v) + " en " + x.motivo + " (" + hace(x) + ")"; }).join("
+")));
     if (d.on.manuscript && d.culturaEstado) ests.push(linea("Culture", d.culturaEstado));
     if (infoUnicornio) ests.push(linea("Unicorns", infoUnicornio.split(" · ")[0], infoUnicornio.replace(/ · /g, "\n")));
     var apr = Object.keys(d.corr).filter(function (r) { return Math.abs(d.corr[r] - 1) >= 0.03; });
@@ -2849,7 +2864,7 @@
       if (c.type === "spaceMission") return game.space.getProgram(c.name).val > 0;
       if (c.type === "zebraUpgrades") return !!game.workshop.getZebraUpgrade(c.name).researched;
       if (c.type === "religion") { var ru = game.religion.religionUpgrades.filter(function (x) { return x.name === c.name; })[0]; return !!(ru && ru.noStackable && ru.val > 0); }
-    } catch (e) {}
+    } catch (e) { callado(e); }
     return false;
   }
   // precio de cada meta de la cola, contando que el mismo edificio repetido sale cada vez más caro
@@ -3159,8 +3174,8 @@
     muestra = { t: Date.now(), actividad: actividad, pred: pred, stock: stock, firma: firmaAldea() };
   }
   // Elegir solo: con la cola vacía, pone la investigación o mejora que más desbloquea por el tiempo que tarda
-  function elegirInvestigacion() {
-    var M = medirSeguro(), mejor = null;
+  async function elegirInvestigacion() {
+    var M = medirSeguro(), mejor = null, lista = [];
     var ver = function (type, x) {
       var p = precios(type, x.name); if (!p.length || Object.keys(topeFaltante(p)).length) return;
       var t = simular(M, [{ p: p }], null, null, A.EDIFICIOS_HORAS * 3600).t; if (!isFinite(t)) return;
@@ -3168,8 +3183,9 @@
       var puntos = (1 + abre) / (t + 60);
       if (!mejor || puntos > mejor.puntos) mejor = { type: type, name: x.name, label: x.label, puntos: puntos };
     };
-    game.science.techs.forEach(function (x) { if (x.unlocked && !x.researched) ver("tech", x); });
-    game.workshop.upgrades.forEach(function (x) { if (x.unlocked && !x.researched) ver("upgrades", x); });
+    game.science.techs.forEach(function (x) { if (x.unlocked && !x.researched) lista.push(["tech", x]); });
+    game.workshop.upgrades.forEach(function (x) { if (x.unlocked && !x.researched) lista.push(["upgrades", x]); });
+    for (var i = 0; i < lista.length; i++) { ver(lista[i][0], lista[i][1]); if (i % 4 === 3) await esperar(); }
     return mejor;
   }
   var timer = setInterval(function () {
@@ -3185,10 +3201,12 @@
     if (segundos % 60 === 30) RECETAS = {}; // el bono de fabricación sube con las mejoras y aparecen recetas nuevas (plastic, concrete…)
     if (segundos % 20 === 7) try { aprender(); } catch (e) { console.error("[Planificador aprender]", e); }
     if (d.on.elegir && !d.elegirParado && !d.cola.length && !d.pausa && !d.soloCasas && (!d.plan || d.plan.auto) && segundos % 60 === 5) {
-      try {
-        var el = elegirInvestigacion();
-        if (el) { d.cola.push({ type: el.type, name: el.name, label: el.label }); d.plan = null; d.ejecutando = false; d.modoEdificios = false; d.colaActiva = true; anotar("Elegí solo: " + el.label); }
-      } catch (e) { console.error("[Planificador elegir]", e); }
+      calculando = true;
+      elegirInvestigacion().then(function (el) {
+        // mientras calculaba pudo agregar algo o detener
+        if (el && !d.cola.length && !d.elegirParado && !d.pausa) { d.cola.push({ type: el.type, name: el.name, label: el.label }); d.plan = null; d.ejecutando = false; d.modoEdificios = false; d.colaActiva = true; anotar("Elegí solo: " + el.label); }
+      }).catch(function (e) { console.error("[Planificador elegir]", e); }).then(function () { calculando = false; });
+      return;
     }
     if (d.colaActiva && d.cola.length && !d.ejecutando && !d.pausa && !colaIniciando && segundos - colaError >= 60) {
       // si el cálculo falla, espera 1 min antes de reintentar (antes recalculaba cada segundo y trababa el juego)
