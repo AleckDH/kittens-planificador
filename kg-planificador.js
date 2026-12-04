@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 cinco mejoras 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 religion en edificios"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1401,8 +1401,29 @@
     }
     if (d.soloCasas) lista.forEach(function (x) { x.porGato = x.t / efectosEdificio(game.bld.get(x.name)).maxKittens; });
     lista.sort(function (a, b) { return d.soloCasas ? a.porGato - b.porGato : (b.limpia - a.limpia) || (a.t - b.t); }); // primero los que bajan la pollution
+    if (!d.soloCasas && !d.noComprar._religion) { await esperar(); lista = candidatosReligion(M).concat(lista); }
     return lista;
   }
+  // religión en el modo edificios (pedido el 2026-12-04): mejoras de la Order of the Sun y del Ziggurat que se alcanzan
+  // en RELIGION_MAX_SEG; van antes que los edificios. Ni Trascendencia ni Políticas
+  function candidatosReligion(M) {
+    var out = [];
+    ["religion", "zigguratUpgrades"].forEach(function (type) {
+      var ops = []; try { ops = game.time.queue.getQueueOptions(type) || []; } catch (e) {}
+      ops.forEach(function (o) {
+        try {
+          if (!o.name || yaHecha({ type: type, name: o.name })) return;
+          var u = (type === "religion" ? game.religion.religionUpgrades : game.religion.zigguratUpgrades).filter(function (x) { return x.name === o.name; })[0];
+          if (!u || (type === "religion" ? game.religion.faith < (u.faith || 0) : !u.unlocked)) return;
+          var p = precios(type, o.name); if (!p.length || Object.keys(topeFaltante(p)).length) return;
+          var t = simular(M, [{ p: p }], null, null, RELIGION_MAX_SEG).t;
+          if (isFinite(t) && t <= RELIGION_MAX_SEG) out.push({ type: type, name: o.name, label: etiqueta(type, o.name) + " (religión)", t: t });
+        } catch (e) { console.error(e); }
+      });
+    });
+    return out.sort(function (a, b) { return a.t - b.t; });
+  }
+  var RELIGION_MAX_SEG = 1800;
   // elige el edificio que tarda menos, arma su plan y lo ejecuta
   async function siguienteEdificio() {
     calculando = true;
@@ -1410,7 +1431,7 @@
       var lista = await rankingEdificios();
       d.rankingEdificios = lista.slice(0, 5);
       if (!lista.length) { if (segundos - (d.avisoEdificios || -1e9) > 600) { anotar("Edificios: ninguno se alcanza en " + A.EDIFICIOS_HORAS + " h; reviso de nuevo en un rato"); d.avisoEdificios = segundos; } return; }
-      var P = await calcularPlan("buildings", lista[0].name, { auto: true });
+      var P = await calcularPlan(lista[0].type || "buildings", lista[0].name, { auto: true });
       if (!isFinite(P.sim.t)) return;
       d.plan = P; d.ejecutando = true; d.pausa = false; ultimoReparto = -999; empezarCronometro();
       anotar("Edificios: voy por " + P.label + " (" + tiempo(P.sim.t) + ")" + (lista[1] ? "; después " + lista[1].label + " (" + tiempo(lista[1].t) + ")" : ""));
@@ -2780,6 +2801,7 @@
     var cuales = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + game.bld.buildingsData.filter(function (b) { return b.unlocked && A.EDIFICIOS_EXCLUIR.indexOf(b.name) < 0; }).map(function (b) {
       return '<label><input type="checkbox" data-x="' + b.name + '"' + (d.noComprar[b.name] ? "" : " checked") + "> " + etiqueta("buildings", b.name) + "</label>";
     }).join("") + "</div>";
+    cuales += '<label title="Mejoras de religión y del Ziggurat que se alcanzan en 30 min"><input type="checkbox" data-x="_religion"' + (d.noComprar._religion ? "" : " checked") + "> Religión (mejoras)</label>";
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
     h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
     h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#c8cdd6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
