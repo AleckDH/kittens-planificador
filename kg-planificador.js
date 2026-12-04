@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 gatitos"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 orden y porques"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1104,6 +1104,18 @@
   // lo que se hace para las metas siguientes no puede atrasar la actual (2026-12-04: Concrete Huts de 20 s esperaba
   // lo de Fuel Injectors): como mucho COLA_RETRASO_PCT + 30 s sobre lo que tardaría sola
   var topeMeta = Infinity;
+  // por qué sí o por qué no (2026-12-04): una línea por cada cosa que el plan probó
+  var decisiones = [], metaCalc = "";
+  function explicar(que, tBase, intentos, elegido) {
+    if (elegido) { decisiones.push("Sí: " + que + " (termina " + tiempo(Math.max(0, tBase - elegido.t)) + " antes)"); return; }
+    var frenado = null, mejorT = Infinity;
+    intentos.forEach(function (x) {
+      if (x.atrasa && x.t < tBase - 60 && (!frenado || x.t < frenado.t)) frenado = x;
+      mejorT = Math.min(mejorT, x.t);
+    });
+    if (frenado) decisiones.push("No: " + que + " (ahorraría " + tiempo(tBase - frenado.t) + ", pero " + metaCalc + " tardaría " + tiempo(frenado.meta) + ")");
+    else if (isFinite(mejorT)) decisiones.push("No: " + que + " (" + (mejorT < tBase - 1 ? "ahorra muy poco: " + tiempo(tBase - mejorT) : "no acorta nada") + ")");
+  }
   function tiempos(M, items, sig) {
     var copia = function (x) { return Object.assign({}, x); };
     var a = items.concat(sig || []).map(copia), t = tcomp(simular(M, a)), m = t;
@@ -1115,7 +1127,7 @@
   async function planBarcos(M, prev, tratosAhora, pMeta, faltaTi, tBase, otrosIt, sigCon, tiCola) {
     var r = rec("ship"); if (!r || (!tratosAhora.length && !tiCola)) return null;
     var porVez = Object.keys(r.porVez).map(function (q) { return { name: q, val: r.porVez[q] }; });
-    var mejor = null, peores = 0, hay = R("ship").value;
+    var mejor = null, peores = 0, hay = R("ship").value, intentos = [];
     var pruebas = [1, 2, 3, 5, 8, 12, 17, 25, 35, 50];
     for (var i = 0; i < pruebas.length; i++) {
       var veces = pruebas[i], extra = veces * r.rinde;
@@ -1124,12 +1136,13 @@
       var paso = { type: "ship", name: "ship", veces: veces, barcos: extra, motivo: "barcos",
         p: porVez.map(function (x) { return { name: x.name, val: x.val * veces }; }), gana: { ship: extra } };
       var items = prev.concat([{ p: paso.p, gana: paso.gana }]).concat(tr.map(itemTrato)).concat((otrosIt || []).map(function (x) { return Object.assign({}, x); })).concat([{ p: pMeta }]);
-      var tt = tiempos(M, items, sigCon(extra)), t = tt.cola;
+      var tt = tiempos(M, items, sigCon(extra)), t = tt.cola; intentos.push({ t: t, atrasa: tt.atrasa, meta: tt.meta });
       await esperar();
       var ref = mejor ? mejor.t : tBase;
       if (t < ref - 60 && !tt.atrasa) { mejor = { paso: paso, tratos: tr, t: t, tMeta: tt.meta }; peores = 0; }
       else if (++peores >= 2) break; // ya no mejora
     }
+    explicar("fabricar barcos", tBase, intentos, mejor);
     if (mejor) mejor.paso.ahorro = tBase - mejor.t;
     return mejor;
   }
@@ -1141,7 +1154,7 @@
     var tp = game.bld.getBuildingExt("tradepost"), sube = (tp.meta.effects || {}).standingRatio || 0;
     if (!(sube > 0) || !tp.meta.unlocked) return null; // sin Caravanserai no cambian el titanium
     var barcos = pasoBarcos[0] ? pasoBarcos[0].barcos : 0, hasta = Math.ceil((1 - z.exito) / sube - 1e-9);
-    var mejor = null, peores = 0, pruebas = [1, 2, 3, 5, 8, 12, 17, 25, 35, 50, 70, 100].filter(function (n) { return n < hasta; }).concat([hasta]);
+    var intentos = [], mejor = null, peores = 0, pruebas = [1, 2, 3, 5, 8, 12, 17, 25, 35, 50, 70, 100].filter(function (n) { return n < hasta; }).concat([hasta]);
     for (var i = 0; i < pruebas.length; i++) {
       var n = pruebas[i], pasos = [];
       for (var k = 0; k < n; k++) {
@@ -1152,12 +1165,13 @@
       var tr = pasosComercio(faltaTi, barcos, n * sube);
       var items = prev.concat(pasos.map(function (x) { return { p: x.p }; })).concat(pasoBarcos.map(function (x) { return { p: x.p, gana: x.gana }; }))
         .concat(tr.map(itemTrato)).concat((otrosIt || []).map(function (x) { return Object.assign({}, x); })).concat([{ p: pMeta }]);
-      var tt = tiempos(M, items, sigCon(barcos, n * sube)), t = tt.cola;
+      var tt = tiempos(M, items, sigCon(barcos, n * sube)), t = tt.cola; intentos.push({ t: t, atrasa: tt.atrasa, meta: tt.meta });
       await esperar();
       var ref = mejor ? mejor.t : tBase;
       if (t < ref - 60 && !tt.atrasa) { mejor = { pasos: pasos, tratos: tr, t: t, tMeta: tt.meta, n: n, sube: n * sube }; peores = 0; }
       else if (++peores >= 2) break;
     }
+    explicar("más Tradeposts", tBase, intentos, mejor);
     if (mejor) mejor.pasos.forEach(function (x) { x.ahorro = (tBase - mejor.t) / mejor.n; x.exito = Math.min(1, z.exito + mejor.n * sube); });
     return mejor;
   }
@@ -1179,16 +1193,17 @@
         if (!o || x.da[r] > o.da[r]) o = x;
       });
       if (!o || falta[r] < o.da[r]) continue; // no vale ni un trato
-      var mejor = null, peores = 0;
+      var mejor = null, peores = 0, intentos = [];
       for (var f = 1; f <= 4; f++) {
         var pasos = pasosRaza(o, r, Math.min(falta[r] * f / 4, R(r).maxValue || Infinity)); // no más de lo que cabe
         var its = items.slice(0, -1).concat(pasos.map(itemTrato)).concat(items.slice(-1));
-        var tt = tiempos(M, its, sig), t = tt.cola;
+        var tt = tiempos(M, its, sig), t = tt.cola; intentos.push({ t: t, atrasa: tt.atrasa, meta: tt.meta });
         await esperar();
         var ref = mejor ? mejor.t : t0;
         if (t < ref - 60 && t < t0 - m0 * A.AYUDA_MIN_PCT && !tt.atrasa) { mejor = { pasos: pasos, t: t, tMeta: tt.meta }; peores = 0; }
         else if (++peores >= 2) break;
       }
+      explicar("comerciar " + titulo(r) + " con " + o.titulo, t0, intentos, mejor);
       if (!mejor) continue;
       mejor.pasos.forEach(function (s) { s.ahorro = (t0 - mejor.t) / mejor.pasos.length; });
       elegidos = elegidos.concat(mejor.pasos);
@@ -1438,6 +1453,7 @@
   }
   async function calcularPlan0(type, name, siguientes) {
     RECETAS = {};
+    decisiones = []; metaCalc = etiqueta(type, name);
     var t0 = performance.now(), espera0 = 0;
     var M = medirSeguro();
     await esperar();
@@ -1460,7 +1476,12 @@
     var tAhoraSinNada = tAhora; // para mostrar cuánto ahorran barcos y ayudas
     // el resto de la cola: barcos, Tradeposts y tratos solo si la cola entera termina antes (tCol; tAhora es esta meta sola)
     var almSig = await almacenSiguientes(M, siguientes, alm), previosSig = items.map(function (x) { return x.p; });
-    var sigCon = function (barcosMas, standing) { return itemsSiguientes(siguientes, previosSig, alm.extra, M, almSig, barcosMas, standing); };
+    // una meta que nunca se alcanza (p. ej. unobtainium) hacía infinito el tiempo de la cola y no se podía comparar nada:
+    // la cuenta se corta antes de ella (visto en la prueba del 2026-12-04)
+    var alcanzables = (siguientes || []).slice();
+    while (alcanzables.length && !isFinite(tiempos(M, items, itemsSiguientes(alcanzables, previosSig, alm.extra, M, almSig)).cola)) alcanzables.pop();
+    if (alcanzables.length < (siguientes || []).length && isFinite(tAhora)) decisiones.push("La cola se compara solo hasta la meta " + (alcanzables.length + 1) + ": la siguiente no se alcanza todavía");
+    var sigCon = function (barcosMas, standing) { return itemsSiguientes(alcanzables, previosSig, alm.extra, M, almSig, barcosMas, standing); };
     var sig = sigCon();
     var tiCola = sig.some(function (x) { return x.gana && x.gana.titanium > 0; }); // ¿alguna meta siguiente pide titanium?
     topeMeta = tAhora * (1 + A.COLA_RETRASO_PCT) + 30;
@@ -1539,7 +1560,7 @@
     });
     var z = zebras();
     return {
-      type: type, name: name, label: etiqueta(type, name), paraCola: trRec ? trRec.paraCola : null, blueprints: bp ? bp.info : null, barcos: aparte, pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
+      type: type, name: name, label: etiqueta(type, name), paraCola: trRec ? trRec.paraCola : null, blueprints: bp ? bp.info : null, decisiones: decisiones.slice(), barcos: aparte, pasos: pasos, M: M, sim: fin, sinAyuda: tAhoraSinNada, avisos: avisos,
       festival: fest, festItem: fest && fest.conviene ? fest.item : null, sigItems: sig, revisadoFest: Date.now(),
       porRec: porRec, imposible: alm.imposible, ms: Math.round(performance.now() - t0),
       tratos: tratos.reduce(function (a, s) { return a + s.k; }, 0), faltaTi: faltaTi, zebras: z,
@@ -2636,6 +2657,8 @@
       "No conviene ahora: la cola " + (isFinite(P.festival.ahorro) && P.festival.ahorro < 0 ? "tardaría " + tiempo(-P.festival.ahorro) + " más (juntar 1500 catpower, 5000 culture y 2500 parchment cuesta más de lo que adelanta)" : "terminaría casi igual") + ". Se vuelve a revisar cada 10 min."));
     por += "<div style='margin-top:3px'>" + extra.join(gris(" · ")) + "</div>";
     por += textoBlueprints(P.blueprints);
+    var dec = (P.decisiones || []).map(function (x) { return "<div>" + x + "</div>"; }).join("");
+    if (dec) por += det("decisiones", "Por qué así", "<div style='font-size:11.5px;color:#c8cdd6'>" + dec + "</div>", false, "color:#9aa3b2;font-size:11.5px", "Lo que el plan probó (tratos, barcos, Tradeposts) y por qué lo hace o no");
     h += det("porque", "Qué te frena", por, false, "", "Lo que más tarda, con todos los libres en el mejor oficio");
     // los botones del plan de la cola están en la cola; el modo edificios tiene los suyos
     if (P.auto || P.type === "juntar") h += "<div style='margin-top:6px'>" + botonesMarcha() + "</div>";
@@ -2679,6 +2702,9 @@
     }).join("");
     h += "<div style='margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'>" + botonesMarcha() +
       "<button data-a='colaVaciar' style='" + est + "' title='Saca todas las metas de la cola'>Vaciar</button></div>";
+    var os = d.ordenSugerido;
+    if (os && os.firma === firmaCola()) h += "<div style='margin-top:4px;color:#7fd19b;font-size:11.5px'>En otro orden termina ~" + tiempo(os.ahorro) + " antes: " + os.texto +
+      " <button data-a='aplicarOrden' style='" + est + ";font-size:11px'>Usar ese orden</button></div>";
     // el total va en el título (el detalle, en el tooltip)
     var total = d.colaTotal && d.colaTotal.t && d.cola.length > 1 ? " · ~" + tiempo(tiempoCola(d.colaTotal)) : "";
     var tipT = total ? (d.colaTotal.completa ? "Toda la cola" : "Hasta donde se puede calcular") + ": ~" + tiempo(tiempoCola(d.colaTotal)) + ". Cada meta se vuelve a calcular al llegar." : "";
@@ -2794,6 +2820,59 @@
       else { completa = false; d.colaEst[key(c, i)] = { tope: Object.keys(topeFaltante(precs[i])).length > 0 }; }
     });
     d.colaTotal = { t: ultimo, completa: completa };
+    try { await sugerirOrden(); } catch (e) { console.error(e); d.ordenSugerido = null; }
+  }
+  // ¿la cola termina antes en otro orden? Prueba adelantar cada meta al principio y cambiar vecinas. Compara todos los
+  // órdenes de la misma forma (sin ayudas ni tratos extra); solo avisa, no cambia nada.
+  function firmaCola() { return d.cola.map(function (c) { return c.type + "|" + c.name; }).join(","); }
+  async function sugerirOrden() {
+    d.ordenSugerido = null;
+    var n = d.cola.length; if (n < 2 || !d.plan) return;
+    var M = d.plan.M, base = d.cola.map(function (c, i) { return i; });
+    var t0 = topes(), medidas = {}; // lo que rinde cada edificio de la cola, ya construido (si no, el orden casi no importaría)
+    var conEstos = function (lista) {
+      var k = lista.slice().sort().join(",");
+      return medidas[k] || (medidas[k] = conVarios(lista, function () {
+        var t1 = topes(), cap = {}; Object.keys(t1).forEach(function (r) { var x = t1[r] - (t0[r] || 0); if (x > 0) cap[r] = x; });
+        return { M: medir(M.nFijos), cap: cap };
+      }));
+    };
+    var tiempoDe = function (orden) {
+      var vistos = {}, metas = orden.map(function (i, j) {
+        var c = d.cola[i], p;
+        if (c.type !== "buildings") p = precios(c.type, c.name);
+        else { var k = vistos[c.name] || 0; vistos[c.name] = k + 1; p = game.bld.getPrices(c.name, k); }
+        return { p: p, i: j };
+      });
+      if (metas.some(function (m) { return Object.keys(topeFaltante(m.p)).length; })) return null; // alguna no cabe: no se compara
+      var items = itemsSiguientes(metas, [], {}, M);
+      if (items.filter(function (x) { return x.meta !== undefined; }).length < metas.length) return null;
+      var hechos = [], capAntes = {};
+      items.forEach(function (it) {
+        if (it.meta === undefined) return;
+        var c = d.cola[orden[it.meta]]; if (c.type !== "buildings") return;
+        hechos.push(c.name);
+        var e = conEstos(hechos), cap = {};
+        Object.keys(e.cap).forEach(function (r) { cap[r] = e.cap[r] - (capAntes[r] || 0); }); capAntes = e.cap;
+        it.M = e.M; it.cap = cap;
+      });
+      return tcomp(simular(M, items));
+    };
+    var actual = tiempoDe(base); if (!isFinite(actual)) return;
+    var pruebas = [], vistas = {}; vistas[firmaCola()] = true;
+    for (var i = 1; i < n; i++) {
+      var alFrente = base.slice(); alFrente.unshift(alFrente.splice(i, 1)[0]); pruebas.push(alFrente);
+      var cambio = base.slice(); cambio[i - 1] = i; cambio[i] = i - 1; pruebas.push(cambio);
+    }
+    var mejor = null;
+    for (var j = 0; j < pruebas.length && j < 20; j++) {
+      var firma = pruebas[j].map(function (i) { return d.cola[i].type + "|" + d.cola[i].name; }).join(",");
+      if (vistas[firma]) continue; vistas[firma] = true;
+      var t = tiempoDe(pruebas[j]);
+      await esperar();
+      if (t !== null && actual - t > Math.max(60, actual * A.AYUDA_MIN_PCT) && (!mejor || t < mejor.t)) mejor = { t: t, orden: pruebas[j] };
+    }
+    if (mejor) d.ordenSugerido = { firma: firmaCola(), orden: mejor.orden, ahorro: actual - mejor.t, texto: mejor.orden.map(function (i) { return d.cola[i].label; }).join(" → ") };
   }
   // Recalcular: el mejor plan para la cola con lo que hay ahora; si estaba en marcha, sigue
   async function recalcular() {
@@ -2883,6 +2962,9 @@
       if (a === "colaQuitar") { d.cola.splice(i, 1); cambioCola = true; }
       if (a === "colaSubir" && i > 0) { var x = d.cola.splice(i, 1)[0]; d.cola.splice(i - 1, 0, x); cambioCola = true; }
       if (a === "colaVaciar") { if (d.plan && d.plan.deCola) d.plan = null; detener(); d.cola = []; d.colaEst = null; d.colaTotal = null; }
+      if (a === "aplicarOrden" && d.ordenSugerido && d.ordenSugerido.firma === firmaCola()) {
+        d.cola = d.ordenSugerido.orden.map(function (i) { return d.cola[i]; }); d.ordenSugerido = null; anotar("Cola: usé el orden sugerido"); cambioCola = true;
+      }
       if (cambioCola) await recalcular(); // cualquier cambio en la cola cambia el mejor plan
       if (a === "recalcular") await recalcular();
       if (a === "empezar") await empezar();
@@ -3041,7 +3123,7 @@
     rankingEdificios: rankingEdificios, siguienteEdificio: siguienteEdificio,
     colchones: colchones, consumoPorSeg: consumoPorSeg, encenderConsumidores: encenderConsumidores,
     tratosRazas: tratosRazas, rentabilidad: rentabilidad, ascenderLider: ascenderLider, faltaPlanAhora: faltaPlanAhora,
-    planAyudas: planAyudas, faltante: faltante, prodActual: prodActual, itemsSiguientes: itemsSiguientes, prefabricarCola: prefabricarCola, preciosCola: preciosCola, calcularCola: calcularCola, evaluarFestival: evaluarFestival, planTradeposts: planTradeposts } };
+    planAyudas: planAyudas, faltante: faltante, prodActual: prodActual, itemsSiguientes: itemsSiguientes, prefabricarCola: prefabricarCola, preciosCola: preciosCola, calcularCola: calcularCola, sugerirOrden: sugerirOrden, htmlCola: htmlCola, evaluarFestival: evaluarFestival, planTradeposts: planTradeposts } };
   vista = pintarPlan(); pintar();
   if (retomar) { // la página se recargó con un plan en marcha: lo vuelve a calcular y sigue
     var rm = retomar.meta, calc;
