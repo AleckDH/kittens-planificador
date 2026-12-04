@@ -39,7 +39,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 tarjetas"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 barras"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1489,7 +1489,6 @@
       var P = await calcularPlan(lista[0].type || "buildings", lista[0].name, { auto: true });
       if (!isFinite(P.sim.t)) return;
       d.plan = P; d.ejecutando = true; d.pausa = false; ultimoReparto = -999; empezarCronometro();
-      anotar("Edificios: voy por " + P.label + " (" + tiempo(P.sim.t) + ")" + (lista[1] ? "; después " + lista[1].label + " (" + tiempo(lista[1].t) + ")" : ""));
       guardar();
     } finally { calculando = false; }
   }
@@ -1820,7 +1819,7 @@
     }
     var p = d.plan.pasos[0];
     if (!p) {
-      if (!d.plan.metaHecha) { anotar((d.plan.auto ? "Edificios: listo " : "¡Meta cumplida: ") + d.plan.label + (d.plan.auto ? "" : "!")); registrarResultado(); }
+      if (!d.plan.metaHecha) { if (!d.plan.auto) anotar("¡Meta cumplida: " + d.plan.label + "!"); registrarResultado(); }
       if (d.plan.deCola && d.cola.length && !d.plan.metaHecha) { d.cola.shift(); d.colaEst = null; d.colaTotal = null; }
       if (d.colaActiva && !d.cola.length) { d.colaActiva = false; anotar("Cola terminada"); }
       // sigue con la cola; si no hay, con el edificio que tarde menos
@@ -2900,14 +2899,15 @@
       P.deCola && d.cola.length > 1 ? "Meta 1 de " + d.cola.length + " de la cola" + (P.nSig ? "; el plan mira también las " + P.nSig + " siguientes" : "") : "",
       mantActivo2(P) ? "Manteniendo andando: " + nombresConv(P.M) : "", sinAy, sinHtml(textoCorregido(P.sim)).trim(),
       d.ejecutando ? "El tiempo baja cada 2 s; se vuelve a calcular cada 5 min y tras cada compra." : ""].filter(Boolean).join("\n");
-    var av = P.pasos.length ? avancePaso(P.pasos[P.pasos.length - 1]) : [];
-    var pct = av.length ? Math.round(100 * av.reduce(function (t, x) { return t + x.pct; }, 0) / av.length) : null;
-    h += "<div style='cursor:help' title=\"" + attr(tipMeta) + "\"><div class='tenue'>Meta actual</div><div class='meta'>" + (P.auto ? "🏗 " : "") + P.label + "</div>" +
-      (pct === null ? "" : "<div class='grande' role='progressbar' aria-valuemin='0' aria-valuemax='100' aria-valuenow='" + pct + "'><div style='width:" + pct + "%'></div></div>") +
-      "<div style='display:flex;gap:8px'><span class='tenue' style='flex:1' title='Recursos de la meta que ya tienes'>" + (pct === null ? "" : pct + " % juntado") + "</span><b style='color:#30d158'>" + textoRestante(P) + "</b></div></div>";
+    h += "<div style='cursor:help' title=\"" + attr(tipMeta) + "\"><div class='tenue'>Meta actual</div><div style='display:flex;gap:8px;align-items:baseline'><span class='meta' style='flex:1'>" + (P.auto ? "🏗 " : "") + P.label + "</span><b style='color:#30d158'>" + textoRestante(P) + "</b></div></div>" + barrasMeta(P) + masLento(P);
     // avisos: una línea cada uno, el texto completo al pasar el mouse
     if (d.atasco && d.ejecutando) h += avisoCorto(d.atasco, "#ff6961");
-    (P.avisos || []).forEach(function (a) { h += avisoCorto(a, "#ffd60a"); });
+    (P.avisos || []).forEach(function (a) {
+      if (a.indexOf(" apagados, y producen ") < 0) { h += avisoCorto(a, "#ffd60a"); return; }
+      var k = a.replace(/[0-9]+ /, "");
+      if ((d.avisosOcultos || {})[k]) return;
+      h += "<div style='display:flex;gap:6px;align-items:flex-start;margin-top:4px;font-size:11.5px'><span class='tenue' style='flex:1'>" + attr(a) + "</span><button data-a='ocultarAviso' data-i='" + attr(k).replace(/'/g, "&#39;") + "' title='No mostrar más este aviso' aria-label='No mostrar más este aviso'>✕</button></div>";
+    });
     if (P.imposible) h += avisoCorto("Sin tope para " + Object.keys(P.imposible).map(titulo).join(", ") + ": no encontré edificios que lo suban lo suficiente", "#ff6961");
     if (P.sinZebras) h += avisoCorto("Sin Zebras: faltan " + num(P.faltaTi) + " de titanium: no puedes comerciar con las Zebras todavía (necesitas al menos 1 barco)", "#ff6961");
     if (!isFinite(P.sim.t) && P.sim.avance) { // no alcanza en el límite: hasta dónde llega
@@ -2940,6 +2940,28 @@
     if (P.auto || P.type === "juntar") h += "<div style='margin-top:6px'>" + botonesMarcha() + "</div>";
     return h;
   }
+  // una barra por cada recurso del precio de la meta
+  function barrasMeta(P) {
+    var meta = P.pasos[P.pasos.length - 1], pr = meta && meta.motivo === "meta" && meta.p;
+    if (!pr || !pr.length) return "";
+    return pr.map(function (x) {
+      var hay = (R(x.name) || { value: 0 }).value, pct = Math.floor(100 * Math.max(0, Math.min(1, hay / x.val)));
+      return "<div style='display:flex;gap:8px;align-items:center;font-size:11.5px;cursor:help' title=\"" + attr(num(hay) + " de " + num(x.val)) + "\"><span style='width:80px;overflow:hidden;text-overflow:ellipsis'>" + titulo(x.name) + "</span>" +
+        "<div class='grande' style='flex:1;margin:4px 0' role='progressbar' aria-label='" + attr(titulo(x.name)) + "' aria-valuemin='0' aria-valuemax='100' aria-valuenow='" + pct + "'><div style='width:" + pct + "%'></div></div>" +
+        "<span class='tenue' style='width:34px;text-align:right'>" + pct + " %</span></div>";
+    }).join("");
+  }
+  // el recurso que más tarda, descontando lo que ya entró desde que se calculó
+  function masLento(P) {
+    var meta = P.pasos[P.pasos.length - 1]; if (!meta || !P.porRec) return "";
+    var ahora = {}, peor = null, pt = 0;
+    avancePaso(meta).forEach(function (x) { ahora[x.r] = x.falta; });
+    P.porRec.forEach(function (x) {
+      var t = x.falta > 0 ? x.t * Math.min(1, (ahora[x.r] || 0) / x.falta) : 0;
+      if (t > pt) { pt = t; peor = x.r; }
+    });
+    return peor && pt >= 30 ? "<div class='tenue'>Lo más lento: " + titulo(peor) + (isFinite(pt) ? ", ~" + tiempo(pt) : ", no se produce") + "</div>" : "";
+  }
   function mantActivo2(P) { return !!d.on.escasos && (!!P.auto || !!d.on.mantenerSiempre); }
   // Empezar / Pausar / Detener / Recalcular: los mismos para la cola y para el modo edificios
   function botonesMarcha() {
@@ -2963,6 +2985,7 @@
   }
   function htmlCola() {
     if (!d.cola.length) return "";
+    var previo = null;
     var h = d.cola.map(function (c, i) {
       var e = (d.colaEst || {})[c.type + "|" + c.name + "|" + i];
       var esPlan = i === 0 && d.plan && d.plan.deCola && !d.plan.metaHecha && d.plan.type === c.type && d.plan.name === c.name;
@@ -2970,6 +2993,13 @@
       var t = esPlan && isFinite(tcomp(d.plan.sim)) ? (d.ejecutando ? restante(d.plan) : tcomp(d.plan.sim)) : e && e.t ? tiempoCola(e) : null;
       var txt = t !== null && isFinite(t) ? (e && e.aprox ? "unas " : "~") + tiempo(Math.max(1, t)) : e && e.tope ? "falta tope" : e && e.nunca ? "nunca" : e ? "al llegar" : "";
       var tip = t !== null ? "Desde ahora hasta tenerla, haciendo la cola en orden" : e && e.nunca ? "No se llega a este ritmo (más de " + textoLimite() + ")" : e && e.tope ? "No cabe en tu almacenamiento: al llegar a esta meta se agregan los edificios que suben el tope y se calcula el tiempo" : "Se calcula al llegar a esta meta";
+      if (t !== null && isFinite(t)) {
+        if (previo !== null) {
+          txt = t - previo < 30 ? "junto con la anterior" : "+" + tiempo(t - previo);
+          tip = "Tiempo después de la meta anterior (desde ahora: ~" + tiempo(t) + ")";
+        }
+        previo = t;
+      }
       return "<div style='display:flex;gap:6px;align-items:center" + (activo ? ";color:#fff" : "") + "'>" +
         "<span style='flex:1'>" + (activo ? "▶ " : "<span style='color:#aeaeb2'>" + (i + 1) + ".</span> ") + c.label +
         (txt ? " <span style='color:#aeaeb2;font-size:11.5px;cursor:help' title='" + tip + "'>" + txt + "</span>" : "") + "</span>" +
@@ -2994,9 +3024,9 @@
     if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
     if (d.vuelta) h += '<div style="margin-top:6px;display:flex;gap:6px;align-items:flex-start"><span style="flex:1">' + attr(d.vuelta) + '</span><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div>';
     h += '<div class="card" id="kgP_plan">' + vista + "</div>";
-    var agregar = '<div style="display:flex;gap:6px;flex-wrap:wrap"><select id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
+    var agregar = '<div class="tenue">Comprar una meta</div><div style="display:flex;gap:6px;flex-wrap:wrap"><select aria-label="Meta para comprar" id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
       '<button data-a="colaAgregar" style="' + est + ';background:#0066cc" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
-      '<div style="display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap"><select id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
+      '<div class="tenue" style="margin-top:6px">Juntar un recurso o gatitos</div><div style="display:flex;gap:6px;margin:0 0 2px;flex-wrap:wrap"><select aria-label="Qué juntar" id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
       '<button data-a="juntar" style="' + est + '" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando, hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
     h += '<div class="card">' + agregar + htmlCola() + "</div>";
     var secciones = h.length;
@@ -3244,6 +3274,7 @@
     var i = +(e.target.getAttribute("data-i") || 0);
     try {
       if (a === "x") { encenderLoMio("cerraste el panel"); guardar(); clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); document.removeEventListener("visibilitychange", alCambiarVista); return; }
+      if (a === "ocultarAviso") { var bt = e.target.closest("[data-a]"); (d.avisosOcultos = d.avisosOcultos || {})[bt.getAttribute("data-i")] = true; guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "vueltaOk") { d.vuelta = null; pintar(); return; }
       if (a === "esquina") { d.esquina = e.target.getAttribute("data-e"); ponerEsquina(); guardar(); pintar(); return; }
       var cambioCola = false;
