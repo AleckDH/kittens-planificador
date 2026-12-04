@@ -39,7 +39,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 sin spoilers"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 tarjetas"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2737,7 +2737,13 @@
     '#kgP button{font-weight:600}','#kgP select{flex:1;min-width:0;background:#2c2c2e;border:1px solid #48484a}',
     '#kgP button:hover{filter:brightness(1.2)}','#kgP button:active{filter:brightness(.85)}',
     '#kgP :focus-visible{outline:2px solid #0a84ff;outline-offset:2px}',
-    '#kgP details{margin-top:8px;padding-top:6px;border-top:1px solid #38383a}','#kgP summary{cursor:pointer;min-height:22px}',
+    '#kgP .card{background:#2c2c2e;border-radius:10px;padding:10px;margin-top:8px}',
+    '#kgP .card select{background:#1c1c1e}',
+    '#kgP details{margin-top:8px;padding-top:6px;border-top:1px solid #48484a}','#kgP summary{cursor:pointer;min-height:22px}',
+    '#kgP .lista>details:first-child{margin-top:0;padding-top:0;border-top:0}',
+    '#kgP .meta{font-size:16px;font-weight:600}','#kgP .tenue{color:#aeaeb2;font-size:11.5px}',
+    '#kgP .grande{height:6px;background:#48484a;border-radius:3px;margin:8px 0 4px}',
+    '#kgP .grande>div{height:6px;background:#30d158;border-radius:3px}',
     '#kgP label{display:flex;align-items:center;gap:6px;min-height:24px;margin:0}',
     '#kgP input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:#0a84ff;flex:none}',
     '#kgP .esq{display:inline-flex;gap:2px}','#kgP .esq button{width:24px;min-height:24px;padding:0;background:transparent;color:#aeaeb2}',
@@ -2894,7 +2900,11 @@
       P.deCola && d.cola.length > 1 ? "Meta 1 de " + d.cola.length + " de la cola" + (P.nSig ? "; el plan mira también las " + P.nSig + " siguientes" : "") : "",
       mantActivo2(P) ? "Manteniendo andando: " + nombresConv(P.M) : "", sinAy, sinHtml(textoCorregido(P.sim)).trim(),
       d.ejecutando ? "El tiempo baja cada 2 s; se vuelve a calcular cada 5 min y tras cada compra." : ""].filter(Boolean).join("\n");
-    h += "<div style='margin:6px 0 2px;font-size:13.5px;cursor:help' title=\"" + attr(tipMeta) + "\">" + (P.auto ? "🏗 " : "") + "<b>" + P.label + "</b> — <b style='color:#30d158'>" + textoRestante(P) + "</b></div>";
+    var av = P.pasos.length ? avancePaso(P.pasos[P.pasos.length - 1]) : [];
+    var pct = av.length ? Math.round(100 * av.reduce(function (t, x) { return t + x.pct; }, 0) / av.length) : null;
+    h += "<div style='cursor:help' title=\"" + attr(tipMeta) + "\"><div class='tenue'>Meta actual</div><div class='meta'>" + (P.auto ? "🏗 " : "") + P.label + "</div>" +
+      (pct === null ? "" : "<div class='grande' role='progressbar' aria-valuemin='0' aria-valuemax='100' aria-valuenow='" + pct + "'><div style='width:" + pct + "%'></div></div>") +
+      "<div style='display:flex;gap:8px'><span class='tenue' style='flex:1' title='Recursos de la meta que ya tienes'>" + (pct === null ? "" : pct + " % juntado") + "</span><b style='color:#30d158'>" + textoRestante(P) + "</b></div></div>";
     // avisos: una línea cada uno, el texto completo al pasar el mouse
     if (d.atasco && d.ejecutando) h += avisoCorto(d.atasco, "#ff6961");
     (P.avisos || []).forEach(function (a) { h += avisoCorto(a, "#ffd60a"); });
@@ -2981,14 +2991,15 @@
   }
   function pintar() {
     var h = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">Planificador <span style="font-weight:normal;font-size:11px;color:#aeaeb2" title="Versión cargada: si no coincide con la última, recarga la página (F5) y vuelve a usar el marcador">v' + VERSION + '</span></b>' + botonesEsquina() + '<button data-a="x" aria-label="Cerrar el panel" style="' + est + '" title="Cerrar el panel (los automáticos se detienen)">✕</button></div>';
-    h += '<div style="display:flex;gap:6px;margin:8px 0 2px;flex-wrap:wrap"><select id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
+    if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
+    if (d.vuelta) h += '<div style="margin-top:6px;display:flex;gap:6px;align-items:flex-start"><span style="flex:1">' + attr(d.vuelta) + '</span><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div>';
+    h += '<div class="card" id="kgP_plan">' + vista + "</div>";
+    var agregar = '<div style="display:flex;gap:6px;flex-wrap:wrap"><select id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
       '<button data-a="colaAgregar" style="' + est + ';background:#0066cc" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
       '<div style="display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap"><select id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
       '<button data-a="juntar" style="' + est + '" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando, hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
-    if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
-    if (d.vuelta) h += '<div style="margin-top:6px;display:flex;gap:6px;align-items:flex-start"><span style="flex:1">' + attr(d.vuelta) + '</span><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div>';
-    h += htmlCola();
-    h += '<div id="kgP_plan">' + vista + "</div>";
+    h += '<div class="card">' + agregar + htmlCola() + "</div>";
+    var secciones = h.length;
     // estado de los automáticos: una línea cada uno (el detalle, al pasar el mouse)
     var ests = [], apag = Object.keys(d.apagadosMano || {});
     if (apag.length) ests.push(linea("Apagados por ti", apag.map(function (n) { return etiqueta("buildings", n); }).join(", "), "No los vuelvo a encender. Si los enciendes tú, vuelvo a mantenerlos."));
@@ -3011,6 +3022,7 @@
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
     h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
     h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#d1d1d6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
+    h = h.slice(0, secciones) + '<div class="card lista">' + h.slice(secciones) + "</div>";
     if (h === ultimoHtml) return; // nada cambió: no se redibuja (el tooltip abierto no parpadea)
     ultimoHtml = h;
     var sel = document.getElementById("kgP_meta"), valor = sel ? sel.value : null, selR = document.getElementById("kgP_rec"), valorR = selR ? selR.value : (d.soloCasas ? "gatitos" : juntando() || "titanium");
