@@ -31,6 +31,7 @@
     ATASCO_RECALC_SEG: 600, // …y recalcula (como mucho una vez cada tanto, para no quedar en un bucle)
     LIMPIA_MIN_PCT: 0.01,  // medioambiente: el modo edificios prefiere un edificio que baje al menos este % de la pollution que entra
     POL_SEGURA_PCT: 0.8,   // medioambiente: un edificio que contamina vale si el equilibrio queda bajo este % del punto donde la pollution empieza a dañar
+    EDIFICIO_RAPIDO_SEG: 300, // modo edificios: un edificio de este tiempo o menos va antes que religión y espacio
     EDIFICIOS_HORAS: 6,    // modo edificios: solo considera los que se alcanzan en este tiempo
     EDIFICIOS_EXCLUIR: ["unicornPasture"] // la Unicorn Pasture la decide "Invertir unicorns"
     // (2026-11-19: se sacó la regla de no comprar edificios con titanium: si llega antes a la meta, se gasta)
@@ -40,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 dos barras"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 edificios primero"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1423,12 +1424,16 @@
     }
     if (d.soloCasas) lista.forEach(function (x) { x.porGato = x.t / efectosEdificio(game.bld.get(x.name)).maxKittens; });
     lista.sort(function (a, b) { return d.soloCasas ? a.porGato - b.porGato : (b.limpia - a.limpia) || (a.t - b.t); }); // primero los que bajan la pollution
-    if (!d.soloCasas && !d.noComprar._religion) { await esperar(); lista = candidatosReligion(M).concat(lista); }
-    if (!d.soloCasas && !d.noComprar._espacio) { await esperar(); lista = candidatosEspacio(M).concat(lista); }
-    return lista;
+    if (d.soloCasas) return lista;
+    var otras = [];
+    if (!d.noComprar._religion) { await esperar(); otras = candidatosReligion(M); }
+    if (!d.noComprar._espacio) { await esperar(); otras = candidatosEspacio(M).concat(otras); }
+    // primero los edificios rápidos; religión y espacio solo si no queda ninguno de menos de EDIFICIO_RAPIDO_SEG
+    var rapido = function (x) { return x.t <= A.EDIFICIO_RAPIDO_SEG; };
+    return lista.filter(rapido).concat(otras, lista.filter(function (x) { return !rapido(x); }));
   }
   // religión en el modo edificios (pedido el 2026-12-04): mejoras de la Order of the Sun y del Ziggurat que se alcanzan
-  // en RELIGION_MAX_SEG; van antes que los edificios. Ni Trascendencia ni Políticas
+  // en RELIGION_MAX_SEG; van después de los edificios rápidos. Ni Trascendencia ni Políticas
   function candidatosReligion(M) {
     var out = [];
     ["religion", "zigguratUpgrades"].filter(conocido).forEach(function (type) {
