@@ -17,9 +17,7 @@
     MANT_MARGEN: 1.15,     // margen al calcular los gatitos de mantenimiento (los que quedan rinden menos que el promedio)
     MANT_MARGEN_CAT: 1.05, // margen para los hunters de las Mints: excedente mínimo (si igual baja, ajustarMantenimiento suma uno)
     SOSTENER_MAX: 10,      // como mucho tantos edificios por recurso para que no se acabe (p. ej. Oil Wells)
-    ORO_TRATOS_PCT: 0.95,  // con el gold a este % del tope, el sobrante se cambia por lo que falte (o titanium)
-    ORO_DEJAR_PCT: 0.8,    // …y se deja este % del tope de gold guardado
-    ORO_RENTABLE_PCT: 0.8, // tratos rentables (idea de Kitten Scientists): solo con el gold por encima de este % del tope
+    ORO_LLENO_PCT: 0.98,   // con el gold en el tope (o a ANTES_TOPE_SEG de llenarse) se gasta en tratos: parte de "Refinar al tope"
     RECOLECTAR_POR_SEG: 10, // "Gather catnip" automático (pedido el 2026-11-23, tras un reset): clics por segundo
     AYUDA_MIN_PCT: 0.03,   // un edificio que ayuda debe ahorrar al menos 1 min y este % del tiempo total
     CATNIP_MIN_REFINAR: 0.95, // nunca se refina catnip por debajo de este % del tope (ni para pagar tratos)
@@ -41,7 +39,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 diseño y esquinas"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 gold al tope"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -49,7 +47,7 @@
     try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
-    festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false }, d.on || {}); // las opciones nuevas vienen encendidas
+    festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = (d.log || []).filter(function (x) { return !/Reparto: |Plan calculado/.test(x); }); // ya no se anotan
   d.corr = d.corr || {}; // aprendido: producción real ÷ calculada, por recurso
   d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
@@ -584,7 +582,7 @@
   }
   // insumos por segundo para hacer los slabs que piden los tratos con el gold que se produce
   function slabsParaTratos(M) {
-    var o = {}; if (!d.on.oroTitanio) return o;
+    var o = {}; if (!d.on.bsp) return o;
     var z = zebras(); if (!z || !rec(z.compra)) return o;
     var ti = R("titanium"); if (ti.maxValue && ti.value >= ti.maxValue * 0.98) return o;
     var oro = (M.base.gold || 0); M.conv.forEach(function (c) { oro += c.outs.gold || 0; });
@@ -773,10 +771,10 @@
       }
     }
     // gold casi lleno → titanium con las Zebras
-    if (d.on.oroTitanio && est.z && isFinite(cap.gold) && (st.gold || 0) >= cap.gold * A.ORO_TRATOS_PCT &&
+    if (d.on.bsp && est.z && isFinite(cap.gold) && (st.gold || 0) >= cap.gold * A.ORO_LLENO_PCT &&
         !(isFinite(cap.titanium) && (st.titanium || 0) >= cap.titanium * 0.98)) {
       var z = est.z, fursTrato = z.catpower / est.cz.costo * est.cz.furs;
-      var n = Math.floor(((st.gold || 0) - Math.max(cap.gold * A.ORO_DEJAR_PCT, (resRaw.gold || 0) + (col.gold || 0))) / z.gold);
+      var n = Math.floor(((st.gold || 0) - (resRaw.gold || 0) - (col.gold || 0)) / z.gold);
       // los slabs que falten se fabrican con lo que sobra (igual que en el juego)
       var insC = rec(z.compra) ? insumo(z.compra) : null, porFab = Infinity;
       // para los slabs vale la "cuenta aparte" de los miners extra, aunque el plan reserve esos minerals
@@ -2150,17 +2148,17 @@
     var fest = d.on.festival ? festivalQuiere(res) : null;
     if (fest && fest.listo) festival(resF);
     var pasoTrato = d.ejecutando && d.plan && d.plan.pasos[0] && d.plan.pasos[0].type === "trade";
-    if (d.on.oroTitanio && mantActivo() && d.ritmoTratos) { // la cuenta aparte crece con lo que juntan los miners extra (hasta 1 h)
+    if (d.on.bsp && mantActivo() && d.ritmoTratos) { // la cuenta aparte crece con lo que juntan los miners extra (hasta 1 h)
       d.cuentaTratos = d.cuentaTratos || {};
       Object.keys(d.ritmoTratos).forEach(function (q) { d.cuentaTratos[q] = Math.min(d.ritmoTratos[q] * 3600, (d.cuentaTratos[q] || 0) + d.ritmoTratos[q]); });
     }
     if (d.on.lider && segundos % 10 === 5) ascenderLider(res); // antes que los tratos: el gold primero va al líder
-    if (d.on.oroTitanio && !pasoTrato) oroATitanio(res); // antes de cazar, para que quede catpower
+    if (d.on.bsp && !pasoTrato) oroATitanio(res); // antes de cazar, para que quede catpower
     if (d.on.cazar && juntando() !== "manpower" && (lleno("manpower", 0.99) || (necesitaCaza && d.ejecutando))) {
       var reservaCaza = A.RESERVA_CAZA + (pasoTrato ? (zebras() || { catpower: 50 }).catpower * Math.min(d.plan.pasos[0].k, 50) : 0);
       var pasoFest = d.ejecutando && d.plan && d.plan.pasos[0] && d.plan.pasos[0].type === "festival";
       if (fest || pasoFest) reservaCaza = Math.max(reservaCaza, FESTIVAL.manpower); // guarda el catpower del festival
-      var zt = d.on.oroTitanio ? zebras() : null, gt = R("gold");
+      var zt = d.on.bsp ? zebras() : null, gt = R("gold");
       if (zt && gt.maxValue && gt.value >= gt.maxValue * 0.9) reservaCaza = Math.max(reservaCaza, A.RESERVA_CAZA + 20 * zt.catpower + ((res || {}).manpower || 0)); // catpower para los tratos gold → titanium
       var cz = caza(), grupos = Math.floor((R("manpower").value - reservaCaza) / cz.costo);
       if (grupos >= 1) {
@@ -2397,12 +2395,13 @@
     }
   }
 
-  // ---------- gold lleno: el sobrante se cambia por lo que le falta al plan (o por titanium si no falta nada) ----------
+  // ---------- gold lleno (parte de "Refinar al tope"): se cambia por lo que le falta al plan (o por titanium si no falta nada) ----------
   function oroATitanio(res) {
     var g = R("gold"), ti = R("titanium");
     var estado = function (txt) { d.oroEstado = txt; };
     var pct = g.maxValue ? g.value / g.maxValue : 0; // primero el gold: casi siempre corta acá, sin calcular los tratos cada segundo
-    if (!g.maxValue || pct < A.ORO_RENTABLE_PCT) return estado("esperando que el gold pase el " + Math.round(A.ORO_RENTABLE_PCT * 100) + " % (" + num(g.value) + " / " + num(g.maxValue) + ")");
+    var porSeg = Math.max(0, game.getResourcePerTick("gold", true) || 0) * tps();
+    if (!g.maxValue || (pct < A.ORO_LLENO_PCT && g.value + porSeg * A.ANTES_TOPE_SEG < g.maxValue)) return estado("esperando que el gold llegue al tope");
     var opciones = tratosRazas();
     if (!opciones.length) return estado("todavía no puedes comerciar");
     // con quién: la raza cuyo trato cubre más de lo que falta, sin pagar con algo que también falta
@@ -2424,14 +2423,13 @@
       if (mr) mejor = { o: mr.o, rent: mr, que: Object.keys(mr.o.da).filter(function (r) { return mr.o.da[r] > 0 && (!R(r).maxValue || R(r).value < R(r).maxValue); }) };
     }
     if (!mejor) {
-      if (pct < A.ORO_TRATOS_PCT) return estado("ningún trato es rentable ahora; con el gold al " + Math.round(A.ORO_TRATOS_PCT * 100) + " % compra titanium (" + num(g.value) + " / " + num(g.maxValue) + ")");
       var oz = opciones.filter(function (o) { return o.race.name === "zebras"; })[0];
       if (!oz) return estado("al plan no le falta nada que vendan las razas, ningún trato es rentable y todavía no puedes comerciar con las Zebras");
       if (ti.maxValue && ti.value >= ti.maxValue * 0.98) return estado("al plan no le falta nada, ningún trato es rentable y el titanium está lleno");
       mejor = { o: oz, que: ["titanium"] };
     }
     var z = mejor.o;
-    var n = Math.floor((g.value - Math.max(g.maxValue * A.ORO_DEJAR_PCT, res.gold || 0)) / z.gold);
+    var n = Math.floor((g.value - (res.gold || 0)) / z.gold);
     if (mejor.v) { // no más tratos de los que hacen falta
       var nec = 0; mejor.que.forEach(function (r) { nec = Math.max(nec, Math.ceil(falta[r] / z.da[r])); });
       n = Math.min(n, nec);
@@ -2614,12 +2612,11 @@
     ["cielo", "Observe the sky", "Pulsa el botón del cielo cuando aparece."],
     ["cazar", "Cazar", "Caza cuando el catpower se llena o el plan necesita furs/ivory. Deja " + A.RESERVA_CAZA + " de catpower."],
     ["manuscript", "Culture", "Con la culture al " + Math.round(A.CULTURA_PCT * 100) + " %: primero embassies (la más barata, mientras quepa en el tope); después manuscripts, solo si los furs no bajaron en los últimos 5 min."],
-    ["bsp", "Refinar al tope", "Todo lo que se refina para no perder lo que se produce. Catnip: al 99 %, refina de a 5 en wood (en invierno aguanta con lo guardado; nunca bajo el " + Math.round(A.CATNIP_MIN_REFINAR * 100) + " %). Steel: cada " + A.STEEL_CADA_SEG + " s con el coal y el iron que el plan no necesita. Coal, wood, minerals, iron y oil nunca llegan al tope: si en " + A.ANTES_TOPE_SEG + " s se llenarían, fabrica steel, beam, slab, plate o plastic (kerosene si plastic no está desbloqueado) con el " + Math.round(A.FABRICAR_PCT * 100) + " % del material (o lo que entra en ese tiempo, si es más). Así no se pierde lo que se produce ni los Smelters trabajan para nada. Nunca toca lo que reserva el plan."],
+    ["bsp", "Refinar al tope", "Todo lo que se refina para no perder lo que se produce. Catnip: al 99 %, refina de a 5 en wood (en invierno aguanta con lo guardado; nunca bajo el " + Math.round(A.CATNIP_MIN_REFINAR * 100) + " %). Steel: cada " + A.STEEL_CADA_SEG + " s con el coal y el iron que el plan no necesita. Coal, wood, minerals, iron y oil nunca llegan al tope: si en " + A.ANTES_TOPE_SEG + " s se llenarían, fabrica steel, beam, slab, plate o plastic (kerosene si plastic no está desbloqueado) con el " + Math.round(A.FABRICAR_PCT * 100) + " % del material (o lo que entra en ese tiempo, si es más). Así no se pierde lo que se produce ni los Smelters trabajan para nada. Gold: al llegar al tope lo gasta en tratos (por lo que le falta al plan, el más rentable o titanium). Nunca toca lo que reserva el plan."],
     ["fe", "Fe", "Compra la mejora de religión más barata que alcance; si no conviene esperar, Praise the sun."],
     ["unicornios", "Unicorns", "Compra lo que se paga antes: Unicorn Pasture o mejoras del Ziggurat (sacrificando solo lo necesario)."],
     ["festival", "Festivales", "Desde Drama. Con un plan en marcha: simula la cola entera con y sin un festival ahora (contando lo que tardan los gatitos en juntar 1500 catpower, 5000 culture y 2500 parchment, y la producción extra durante el año que dura). Si la cola termina antes, agrega el paso \"Festival\" al principio; si no, vuelve a revisar cada 10 min. Sin plan: si sube la producción al menos 5 %."],
     ["oportunidad", "Oportunidad", "Mejoras del workshop con lo que sobra: recursos casi llenos o precio chico. Nunca toca lo que reserva el plan."],
-    ["oroTitanio", "Gold → tratos", "Con el gold sobre el " + Math.round(A.ORO_RENTABLE_PCT * 100) + " %: comercia por lo que le falta al plan o por el trato más rentable. Al " + Math.round(A.ORO_TRATOS_PCT * 100) + " %, titanium con las Zebras. Siempre deja el " + Math.round(A.ORO_DEJAR_PCT * 100) + " %."],
     ["lider", "Ascender al líder", "Sube de rango al líder cuando hay gold libre (25 × rango siguiente) y le alcanza la experiencia."],
     ["escasos", "Mantener (modo edificios)", "En el modo edificios deja gatitos para que Smelters, Calciners, Mints, Magnetos… nunca se queden sin insumos, guarda " + Math.round(A.COLCHON_SEG / 60) + " min de consumo y agrega Oil Wells si baja el oil."],
     ["mantenerSiempre", "Mantener también con tus metas", "Lo mismo que \"Mantener\", pero también mientras trabaja en tus metas y en la cola: ningún edificio se queda parado. La meta tarda algo más. Necesita \"Mantener\" encendido. Se aplica al calcular (vuelve a calcular después de cambiarlo)."],
@@ -2644,7 +2641,6 @@
         case "unicornios": return res("unicorns");
         case "festival": return tec("drama");
         case "oportunidad": return game.bld.get("workshop").val > 0;
-        case "oroTitanio": return res("gold") && (game.diplomacy.races || []).some(function (r) { return r.unlocked; });
         case "lider": return res("gold") && tec("civil");
         case "verde": case "polucion": return polucion();
         default: return true;
