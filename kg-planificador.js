@@ -41,12 +41,12 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 bitacora y unicorns"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 diseño y esquinas"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false }, d.on || {}); // las opciones nuevas vienen encendidas
@@ -66,7 +66,7 @@
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 40), tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
-        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado }));
+        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, esquina: d.esquina }));
     } catch (e) { callado(e); }
   }
   function esperar() { return new Promise(function (r) { setTimeout(r, 0); }); } // deja respirar al juego
@@ -939,7 +939,7 @@
   // con el historial: cuánto tardaría si se equivoca como en tus últimas metas
   function textoCorregido(sim) {
     var fh = factorHistorial(), t = tcomp(sim); if (!fh || !isFinite(t) || Math.abs(fh.f - 1) < 0.05) return "";
-    return " <span style='color:#9aa3b2'>(según tus últimas " + fh.n + " metas, más bien ~" + tiempo(t * fh.f) + ")</span>";
+    return " <span style='color:#aeaeb2'>(según tus últimas " + fh.n + " metas, más bien ~" + tiempo(t * fh.f) + ")</span>";
   }
   function textoAhorro(x) { return isFinite(x) ? "ahorra " + tiempo(x) : "sin esto no se llega"; }
 
@@ -1266,7 +1266,7 @@
     var fab = Object.keys(b.fabricar).map(function (r) { return num(b.fabricar[r] * b.falta) + " " + titulo(r); }).join(" + ");
     var m = b.mejor, tip = "Fabricar " + b.falta + ": " + fab + " (cola: " + tiempo(b.tFabricar) + ")";
     if (m) tip += "\nComerciar " + m.n + " veces con " + m.raza + ": ~" + num(m.gana) + " blueprints (" + num(m.porTrato) + " por trato, " + num(m.gold) + " gold) (cola: " + tiempo(m.t) + ")";
-    return "<div style='cursor:help;color:#9aa3b2' title=\"" + attr(tip) + "\">Blueprints (" + b.falta + "): " + (b.conviene ? "conviene comerciar" : "conviene fabricarlos") + "</div>";
+    return "<div style='cursor:help;color:#aeaeb2' title=\"" + attr(tip) + "\">Blueprints (" + b.falta + "): " + (b.conviene ? "conviene comerciar" : "conviene fabricarlos") + "</div>";
   }
 
   // =================== QUE NO SE ACABE NADA ===================
@@ -1831,18 +1831,18 @@
   }
   // ---------- pasos: hechos, actual y su avance ----------
   function textoPaso(p) {
-    if (p.type === "trade") return "Comerciar " + (p.k > 0 ? p.k : (p.kHechos || 0)) + " veces con " + nombreRaza(p.name || "zebras") + " <span style='color:#9aa3b2'>(" + textoGana(p) + ")</span>";
-    if (p.type === "festival") return "Festival <span style='color:#7fd19b'>(" + textoAhorro(p.ahorro) + " en la cola; dura 1 año)</span>";
+    if (p.type === "trade") return "Comerciar " + (p.k > 0 ? p.k : (p.kHechos || 0)) + " veces con " + nombreRaza(p.name || "zebras") + " <span style='color:#aeaeb2'>(" + textoGana(p) + ")</span>";
+    if (p.type === "festival") return "Festival <span style='color:#30d158'>(" + textoAhorro(p.ahorro) + " en la cola; dura 1 año)</span>";
     if (p.type === "ship") {
       var rinde = (rec("ship") || { rinde: 1 }).rinde, zb = zebras(p.veces * rinde);
-      return "Fabricar ~" + Math.round(p.veces * rinde) + " barcos <span style='color:#7fd19b'>(" + textoAhorro(p.ahorro || 0) + ")</span>" +
-        (zb ? " <span style='color:#9aa3b2'>→ ~" + num(zb.ti) + " titanium por trato</span>" : "");
+      return "Fabricar ~" + Math.round(p.veces * rinde) + " barcos <span style='color:#30d158'>(" + textoAhorro(p.ahorro || 0) + ")</span>" +
+        (zb ? " <span style='color:#aeaeb2'>→ ~" + num(zb.ti) + " titanium por trato</span>" : "");
     }
     return (p.motivo === "meta" ? "<b>" + etiqueta(p.type, p.name) + "</b>" : "Construir " + etiqueta(p.type, p.name)) +
-      (p.motivo === "almacenamiento" ? " <span style='color:#e0b050'>(falta tope)</span>" : "") +
-      (p.motivo === "sostener" ? " <span style='color:#e0b050'>(para no quedarte sin " + titulo(p.recurso) + ")</span>" : "") +
-      (p.motivo === "tratos" ? " <span style='color:#7fd19b'>(más éxito con las Zebras: " + Math.round((p.exito || 1) * 100) + " %; " + textoAhorro(p.ahorro) + " c/u)</span>" : "") +
-      (p.motivo === "adelanta la meta" ? " <span style='color:#7fd19b'>(" + textoAhorro(p.ahorro) + (p.paraCola ? " en la cola" : "") + (p.despues ? "; después de la meta, no la atrasa" : "") + ")</span>" : "");
+      (p.motivo === "almacenamiento" ? " <span style='color:#ffd60a'>(falta tope)</span>" : "") +
+      (p.motivo === "sostener" ? " <span style='color:#ffd60a'>(para no quedarte sin " + titulo(p.recurso) + ")</span>" : "") +
+      (p.motivo === "tratos" ? " <span style='color:#30d158'>(más éxito con las Zebras: " + Math.round((p.exito || 1) * 100) + " %; " + textoAhorro(p.ahorro) + " c/u)</span>" : "") +
+      (p.motivo === "adelanta la meta" ? " <span style='color:#30d158'>(" + textoAhorro(p.ahorro) + (p.paraCola ? " en la cola" : "") + (p.despues ? "; después de la meta, no la atrasa" : "") + ")</span>" : "");
   }
   function terminarPaso() {
     var p = d.plan.pasos.shift(); if (!p) return;
@@ -1911,8 +1911,8 @@
       .sort(function (a, b) { return a.pct - b.pct; });
   }
   function barra(pct) {
-    return "<span style='display:inline-block;width:80px;height:7px;background:#2a2f3a;border-radius:4px;vertical-align:middle;margin-right:4px'>" +
-      "<span style='display:block;height:7px;width:" + Math.round(pct * 100) + "%;background:#7fd19b;border-radius:4px'></span></span>";
+    return "<span style='display:inline-block;width:80px;height:7px;background:#48484a;border-radius:4px;vertical-align:middle;margin-right:4px'>" +
+      "<span style='display:block;height:7px;width:" + Math.round(pct * 100) + "%;background:#30d158;border-radius:4px'></span></span>";
   }
   // ---------- panel: piezas reutilizables ----------
   function attr(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -1933,8 +1933,8 @@
   function htmlPasos(P) {
     var h = "", hechos = P.hechos || [];
     if (hechos.length) h += det("hechos", "✓ Hechos (" + hechos.length + ")", hechos.slice(-10).map(function (x) {
-      return "<div style='color:#7fd19b'>✓ " + x.texto + " <span style='color:#9aa3b2'>(" + hora(x.t) + ")</span></div>";
-    }).join(""), false, "color:#7fd19b;font-size:11.5px");
+      return "<div style='color:#30d158'>✓ " + x.texto + " <span style='color:#aeaeb2'>(" + hora(x.t) + ")</span></div>";
+    }).join(""), false, "color:#30d158;font-size:11.5px");
     // el mismo edificio varias veces seguidas va en una línea: "Oil Well ×5"
     var grupos = [];
     P.pasos.forEach(function (p, i) {
@@ -1947,7 +1947,7 @@
       var actual = i === 0 && d.ejecutando, et = textoEtapas(P, i);
       var tip = sinHtml(textoPaso(p)) + (et ? "\n\nEtapas (todos los libres a un oficio a la vez):\n" + et : "");
       var f = "<div title=\"" + attr(tip) + "\" style='margin-top:2px;cursor:help" + (actual ? ";color:#fff" : "") + "'>" +
-        (actual ? "▶ " : "<span style='color:#9aa3b2'>" + (j + 1) + ".</span> ") + cortoPaso(p) + (gr.n > 1 ? " <b>×" + gr.n + "</b>" : "") + "</div>";
+        (actual ? "▶ " : "<span style='color:#aeaeb2'>" + (j + 1) + ".</span> ") + cortoPaso(p) + (gr.n > 1 ? " <b>×" + gr.n + "</b>" : "") + "</div>";
       if (actual) f += progresoPaso(p, 14);
       return f;
     });
@@ -1955,8 +1955,8 @@
     if (P.pasos.length === 1 && P.pasos[0].motivo === "meta" && !hechos.length && !P.barcos) return d.ejecutando ? progresoPaso(P.pasos[0], 0) : "";
     var MAX = 5;
     h += filas.slice(0, MAX).join("");
-    if (filas.length > MAX) h += det("pasosMas", (filas.length - MAX) + " más", filas.slice(MAX).join(""), false, "color:#9aa3b2;font-size:11.5px");
-    if (P.barcos) h += "<div style='color:#9aa3b2' title='Se fabrican cuando hay materiales; los tratos no esperan'>+ " + cortoPaso(P.barcos) + " aparte</div>";
+    if (filas.length > MAX) h += det("pasosMas", (filas.length - MAX) + " más", filas.slice(MAX).join(""), false, "color:#aeaeb2;font-size:11.5px");
+    if (P.barcos) h += "<div style='color:#aeaeb2' title='Se fabrican cuando hay materiales; los tratos no esperan'>+ " + cortoPaso(P.barcos) + " aparte</div>";
     return det("pasos", "Pasos (" + P.pasos.length + ")", h, true, "", "Pasa el mouse sobre un paso para ver el detalle y sus etapas");
   }
   // barra de avance del paso actual y a qué oficio van los libres (el detalle por recurso, en el tooltip)
@@ -1965,12 +1965,12 @@
     var tipAv = av.map(function (x) { return titulo(x.r) + ": " + Math.round(x.pct * 100) + " %" + (x.falta > 0 ? " (faltan " + num(x.falta) + ")" : ""); }).join("\n") +
       (p.type === "trade" ? "\nFaltan " + p.k + " tratos" : p.type === "ship" ? "\nFaltan " + p.veces + " fabricaciones" : "") +
       (ea && ea.job ? "\nTodos los libres a " + (JT[ea.job] || ea.job) + (ea.recurso ? ", juntando " + titulo(ea.recurso) : "") : "");
-    return "<div title=\"" + attr(tipAv) + "\" style='font-size:11.5px;margin-left:" + margen + "px;cursor:help;color:#c8cdd6'>" + barra(tot) + Math.round(tot * 100) + " %" +
+    return "<div title=\"" + attr(tipAv) + "\" style='font-size:11.5px;margin-left:" + margen + "px;cursor:help;color:#d1d1d6'>" + barra(tot) + Math.round(tot * 100) + " %" +
       (ea && ea.job ? " · " + (JT[ea.job] || ea.job) + (ea.recurso ? " (" + titulo(ea.recurso) + ")" : "") : "") + "</div>";
   }
   // un paso en pocas palabras (el detalle va en el tooltip, con textoPaso)
   function cortoPaso(p) {
-    var g = function (t) { return " <span style='color:#9aa3b2;font-size:11.5px'>" + t + "</span>"; };
+    var g = function (t) { return " <span style='color:#aeaeb2;font-size:11.5px'>" + t + "</span>"; };
     if (p.type === "trade") return nombreRaza(p.name || "zebras") + " ×" + (p.k > 0 ? p.k : (p.kHechos || 0)) + g(textoGana(p));
     if (p.type === "ship") return "Barcos ×" + Math.round(p.veces * ((rec("ship") || { rinde: 1 }).rinde)) + (p.ahorro > 0 ? g("−" + tiempo(p.ahorro)) : "");
     if (p.type === "festival") return "Festival" + g(isFinite(p.ahorro) ? "−" + tiempo(p.ahorro) : "");
@@ -2558,11 +2558,38 @@
   }
 
   // =================== PANEL ===================
+  // diseño según la guía de Apple (pedido el 2026-12-04): texto de 13 px, controles de 24 px o más, foco visible, un acento
   var caja = document.createElement("div");
-  caja.style.cssText = "position:fixed;right:12px;top:50px;z-index:99999;background:#14161c;color:#e6e6e6;border:1px solid #3a3f4b;border-radius:8px;" +
-    "padding:10px;font:12.5px/1.5 system-ui,sans-serif;width:min(440px,95vw);max-height:86vh;overflow:auto;box-shadow:0 8px 24px #0008";
+  caja.id = "kgP"; caja.setAttribute("role", "region"); caja.setAttribute("aria-label", "Planificador");
+  var viejoCss = document.getElementById("kgP_css"); if (viejoCss) viejoCss.remove();
+  var css = document.createElement("style"); css.id = "kgP_css";
+  css.textContent = [
+    '#kgP{position:fixed;z-index:99999;box-sizing:border-box;width:min(420px,95vw);max-height:calc(100vh - 66px);overflow:auto;padding:12px;background:#1c1c1e;color:#f2f2f7;border:1px solid #38383a;border-radius:14px;box-shadow:0 10px 30px #0009;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;text-align:left}',
+    '#kgP button,#kgP select{font:inherit;color:#f2f2f7;background:#3a3a3c;border:0;border-radius:7px;min-height:26px;padding:3px 10px;margin:0;cursor:pointer}',
+    '#kgP button{font-weight:600}','#kgP select{flex:1;min-width:0;background:#2c2c2e;border:1px solid #48484a}',
+    '#kgP button:hover{filter:brightness(1.2)}','#kgP button:active{filter:brightness(.85)}',
+    '#kgP :focus-visible{outline:2px solid #0a84ff;outline-offset:2px}',
+    '#kgP details{margin-top:8px;padding-top:6px;border-top:1px solid #38383a}','#kgP summary{cursor:pointer;min-height:22px}',
+    '#kgP label{display:flex;align-items:center;gap:6px;min-height:24px;margin:0}',
+    '#kgP input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:#0a84ff;flex:none}',
+    '#kgP .esq{display:inline-flex;gap:2px}','#kgP .esq button{width:24px;min-height:24px;padding:0;background:transparent;color:#aeaeb2}',
+    '#kgP .esq button[aria-pressed=true]{background:#3a3a3c;color:#fff}'
+  ].join("");
+  document.head.appendChild(css);
+  var ESQUINAS = [["si", "◰", "arriba a la izquierda"], ["sd", "◳", "arriba a la derecha"], ["ii", "◱", "abajo a la izquierda"], ["id", "◲", "abajo a la derecha"]];
+  function ponerEsquina() {
+    var e = d.esquina || "sd", st = caja.style;
+    st.top = e.charAt(0) === "s" ? "50px" : "auto"; st.bottom = e.charAt(0) === "i" ? "12px" : "auto";
+    st.left = e.charAt(1) === "i" ? "12px" : "auto"; st.right = e.charAt(1) === "d" ? "12px" : "auto";
+  }
+  function botonesEsquina() {
+    return '<span class="esq" role="group" aria-label="Esquina del panel">' + ESQUINAS.map(function (q) {
+      return '<button data-a="esquina" data-e="' + q[0] + '" aria-pressed="' + ((d.esquina || "sd") === q[0]) + '" title="Mover ' + q[2] + '" aria-label="Mover ' + q[2] + '">' + q[1] + "</button>";
+    }).join("") + "</span>";
+  }
+  ponerEsquina();
   document.body.appendChild(caja);
-  var est = "background:#0e1014;color:#e6e6e6;border:1px solid #3a3f4b;border-radius:4px;padding:2px 6px;cursor:pointer";
+  var est = ""; // el estilo de botones y selectores está en la hoja de arriba
   function opcionesMeta() {
     var g = [];
     var techs = game.science.techs.filter(function (t) { return t.unlocked && !t.researched; });
@@ -2680,33 +2707,33 @@
     return h.join("<br>");
   }
   function pintarPlan() {
-    if (calculando) return '<div style="color:#e0b050;margin-top:6px">Calculando… (el juego sigue andando)</div>';
+    if (calculando) return '<div style="color:#ffd60a;margin-top:6px">Calculando… (el juego sigue andando)</div>';
     var P = d.plan, rk = (d.rankingEdificios || []).map(function (x) { return x.label + " " + tiempo(x.t); }).join("\n");
     if (!P) {
-      if (d.colaActiva && d.cola.length) return "<div style='color:#7fd19b;margin-top:6px'>Cola: preparando " + d.cola[0].label + "…</div>";
-      if (d.cola.length) return "<div style='color:#9aa3b2;margin-top:6px'>Presiona <b>Recalcular</b> para ver el plan, o <b>Empezar</b>.</div>";
-      if (d.modoEdificios && (d.on.edificios || d.soloCasas)) return "<div style='color:#7fd19b;margin-top:6px;cursor:help' title=\"" + attr(rk ? "Últimos candidatos:\n" + rk : "") + "\">" + (d.soloCasas ? "Gatitos: buscando la casa más rápida" : "Modo edificios: buscando el que tarde menos") + "… <button data-a='detener' style='" + est + ";background:#6b2f2f'>Detener</button></div>";
-      return "<div style='color:#9aa3b2;margin-top:6px'>Elige una meta y presiona <b>Agregar</b>: se suma a la cola y se calcula el plan.</div>" +
+      if (d.colaActiva && d.cola.length) return "<div style='color:#30d158;margin-top:6px'>Cola: preparando " + d.cola[0].label + "…</div>";
+      if (d.cola.length) return "<div style='color:#aeaeb2;margin-top:6px'>Presiona <b>Recalcular</b> para ver el plan, o <b>Empezar</b>.</div>";
+      if (d.modoEdificios && (d.on.edificios || d.soloCasas)) return "<div style='color:#30d158;margin-top:6px;cursor:help' title=\"" + attr(rk ? "Últimos candidatos:\n" + rk : "") + "\">" + (d.soloCasas ? "Gatitos: buscando la casa más rápida" : "Modo edificios: buscando el que tarde menos") + "… <button data-a='detener' style='" + est + ";background:#a1271f'>Detener</button></div>";
+      return "<div style='color:#aeaeb2;margin-top:6px'>Elige una meta y presiona <b>Agregar</b>: se suma a la cola y se calcula el plan.</div>" +
         "<div style='margin-top:4px'><button data-a='edificios' style='" + est + "' title='Sin meta: compra uno tras otro el edificio que tarde menos.'>Solo comprar edificios</button></div>";
     }
     var sinAy = Math.abs(tcomp(P.sim) - P.sinAyuda) > 1 ? "Sin los edificios sugeridos: " + (isFinite(P.sinAyuda) ? (P.sinAyuda > A.HORAS_MAX * 3600 ? "unas " : "") + tiempo(P.sinAyuda) : "nunca a ese ritmo") : "";
-    var h = "", gris = function (t, tip) { return "<span style='color:#9aa3b2;font-size:11.5px" + (tip ? ";cursor:help" : "") + "'" + (tip ? " title=\"" + attr(tip) + "\"" : "") + ">" + t + "</span>"; };
+    var h = "", gris = function (t, tip) { return "<span style='color:#aeaeb2;font-size:11.5px" + (tip ? ";cursor:help" : "") + "'" + (tip ? " title=\"" + attr(tip) + "\"" : "") + ">" + t + "</span>"; };
     // encabezado: meta y tiempo; lo demás (cola, mantenimiento, sin ayudas, corrección por el historial) en el tooltip
     var tipMeta = [P.auto ? "Modo edificios: el que tarda menos" + (rk ? "\nCandidatos:\n" + rk : "") : "",
       P.deCola && d.cola.length > 1 ? "Meta 1 de " + d.cola.length + " de la cola" + (P.nSig ? "; el plan mira también las " + P.nSig + " siguientes" : "") : "",
       mantActivo2(P) ? "Manteniendo andando: " + nombresConv(P.M) : "", sinAy, sinHtml(textoCorregido(P.sim)).trim(),
       d.ejecutando ? "El tiempo baja cada 2 s; se vuelve a calcular cada 5 min y tras cada compra." : ""].filter(Boolean).join("\n");
-    h += "<div style='margin:6px 0 2px;font-size:13.5px;cursor:help' title=\"" + attr(tipMeta) + "\">" + (P.auto ? "🏗 " : "") + "<b>" + P.label + "</b> — <b style='color:#7fd19b'>" + textoRestante(P) + "</b></div>";
+    h += "<div style='margin:6px 0 2px;font-size:13.5px;cursor:help' title=\"" + attr(tipMeta) + "\">" + (P.auto ? "🏗 " : "") + "<b>" + P.label + "</b> — <b style='color:#30d158'>" + textoRestante(P) + "</b></div>";
     // avisos: una línea cada uno, el texto completo al pasar el mouse
-    if (d.atasco && d.ejecutando) h += avisoCorto(d.atasco, "#e57373");
-    (P.avisos || []).forEach(function (a) { h += avisoCorto(a, "#e0b050"); });
-    if (P.imposible) h += avisoCorto("Sin tope para " + Object.keys(P.imposible).map(titulo).join(", ") + ": no encontré edificios que lo suban lo suficiente", "#e57373");
-    if (P.sinZebras) h += avisoCorto("Sin Zebras: faltan " + num(P.faltaTi) + " de titanium: no puedes comerciar con las Zebras todavía (necesitas al menos 1 barco)", "#e57373");
+    if (d.atasco && d.ejecutando) h += avisoCorto(d.atasco, "#ff6961");
+    (P.avisos || []).forEach(function (a) { h += avisoCorto(a, "#ffd60a"); });
+    if (P.imposible) h += avisoCorto("Sin tope para " + Object.keys(P.imposible).map(titulo).join(", ") + ": no encontré edificios que lo suban lo suficiente", "#ff6961");
+    if (P.sinZebras) h += avisoCorto("Sin Zebras: faltan " + num(P.faltaTi) + " de titanium: no puedes comerciar con las Zebras todavía (necesitas al menos 1 barco)", "#ff6961");
     if (!isFinite(P.sim.t) && P.sim.avance) { // no alcanza en el límite: hasta dónde llega
       h += det("avance", "En " + textoLimite() + " llegarías a…", P.sim.avance.slice(0, 5).map(function (x) {
         var tip = "Faltan " + num(x.falta) + "; " + (x.noCabe ? "no cabe en tu almacenamiento" : x.porSeg > 1e-9 ? "+" + num(x.porSeg) + "/s → " + tiempo(x.t) + " más" : "no se produce");
         return "<div title=\"" + attr(tip) + "\" style='cursor:help'>" + titulo(x.r) + " " + Math.round(x.pct * 100) + " %" + (x.noCabe ? " " + gris("no cabe") : "") + "</div>";
-      }).join(""), true, "color:#e0b050");
+      }).join(""), true, "color:#ffd60a");
     }
     h += htmlPasos(P);
     // qué te frena: un recurso por línea; el detalle del cálculo, en tooltips
@@ -2726,7 +2753,7 @@
     por += "<div style='margin-top:3px'>" + extra.join(gris(" · ")) + "</div>";
     por += textoBlueprints(P.blueprints);
     var dec = (P.decisiones || []).map(function (x) { return "<div>" + x + "</div>"; }).join("");
-    if (dec) por += det("decisiones", "Por qué así", "<div style='font-size:11.5px;color:#c8cdd6'>" + dec + "</div>", false, "color:#9aa3b2;font-size:11.5px", "Lo que el plan probó (tratos, barcos, Tradeposts) y por qué lo hace o no");
+    if (dec) por += det("decisiones", "Por qué así", "<div style='font-size:11.5px;color:#d1d1d6'>" + dec + "</div>", false, "color:#aeaeb2;font-size:11.5px", "Lo que el plan probó (tratos, barcos, Tradeposts) y por qué lo hace o no");
     h += det("porque", "Qué te frena", por, false, "", "Lo que más tarda, con todos los libres en el mejor oficio");
     // los botones del plan de la cola están en la cola; el modo edificios tiene los suyos
     if (P.auto || P.type === "juntar") h += "<div style='margin-top:6px'>" + botonesMarcha() + "</div>";
@@ -2738,14 +2765,14 @@
     var corre = d.ejecutando || d.colaActiva;
     return "<span style='display:inline-flex;gap:6px;flex-wrap:wrap'>" +
       (corre ? "<button data-a='pausa' style='" + est + "'>" + (d.pausa ? "Reanudar" : "Pausar") + "</button>" +
-          "<button data-a='detener' style='" + est + ";background:#6b2f2f' title='Para ya. La cola queda guardada.'>Detener</button>"
-        : (d.cola.length ? "<button data-a='empezar' style='" + est + ";background:#2f6b45' title='Hace las metas de la cola una tras otra, sin preguntar.'>Empezar</button>" : "")) +
-      "<button data-a='recalcular' style='" + est + ";background:#2a4a6b' title='Vuelve a calcular con lo que tienes ahora: el mejor plan para toda la cola y sus tiempos. Si está en marcha, sigue.'>Recalcular</button></span>";
+          "<button data-a='detener' style='" + est + ";background:#a1271f' title='Para ya. La cola queda guardada.'>Detener</button>"
+        : (d.cola.length ? "<button data-a='empezar' style='" + est + ";background:#0066cc' title='Hace las metas de la cola una tras otra, sin preguntar.'>Empezar</button>" : "")) +
+      "<button data-a='recalcular' style='" + est + "' title='Vuelve a calcular con lo que tienes ahora: el mejor plan para toda la cola y sus tiempos. Si está en marcha, sigue.'>Recalcular</button></span>";
   }
   function estadoMarcha() {
-    if (d.ejecutando && d.pausa) return "<span style='color:#e0b050'>⏸ en pausa</span>";
-    if (d.ejecutando || d.colaActiva) return "<span style='color:#7fd19b'>▶ en marcha</span>";
-    return "<span style='color:#9aa3b2'>■ detenida</span>";
+    if (d.ejecutando && d.pausa) return "<span style='color:#ffd60a'>⏸ en pausa</span>";
+    if (d.ejecutando || d.colaActiva) return "<span style='color:#30d158'>▶ en marcha</span>";
+    return "<span style='color:#aeaeb2'>■ detenida</span>";
   }
   // tiempo de una meta de la cola: lo estimado al calcular menos lo que pasó desde entonces
   function tiempoCola(e) {
@@ -2763,15 +2790,15 @@
       var txt = t !== null && isFinite(t) ? (e && e.aprox ? "unas " : "~") + tiempo(Math.max(1, t)) : e && e.tope ? "falta tope" : e && e.nunca ? "nunca" : e ? "al llegar" : "";
       var tip = t !== null ? "Desde ahora hasta tenerla, haciendo la cola en orden" : e && e.nunca ? "No se llega a este ritmo (más de " + textoLimite() + ")" : e && e.tope ? "No cabe en tu almacenamiento: al llegar a esta meta se agregan los edificios que suben el tope y se calcula el tiempo" : "Se calcula al llegar a esta meta";
       return "<div style='display:flex;gap:6px;align-items:center" + (activo ? ";color:#fff" : "") + "'>" +
-        "<span style='flex:1'>" + (activo ? "▶ " : "<span style='color:#9aa3b2'>" + (i + 1) + ".</span> ") + c.label +
-        (txt ? " <span style='color:#9aa3b2;font-size:11.5px;cursor:help' title='" + tip + "'>" + txt + "</span>" : "") + "</span>" +
-        (i > 0 ? "<button data-a='colaSubir' data-i='" + i + "' style='" + est + ";padding:0 5px' title='Subir'>↑</button>" : "") +
-        "<button data-a='colaQuitar' data-i='" + i + "' style='" + est + ";padding:0 5px' title='Quitar de la cola'>✕</button></div>";
+        "<span style='flex:1'>" + (activo ? "▶ " : "<span style='color:#aeaeb2'>" + (i + 1) + ".</span> ") + c.label +
+        (txt ? " <span style='color:#aeaeb2;font-size:11.5px;cursor:help' title='" + tip + "'>" + txt + "</span>" : "") + "</span>" +
+        (i > 0 ? "<button data-a='colaSubir' data-i='" + i + "' style='" + est + ";min-width:24px;padding:0' title='Subir' aria-label='Subir en la cola'>↑</button>" : "") +
+        "<button data-a='colaQuitar' data-i='" + i + "' style='" + est + ";min-width:24px;padding:0' title='Quitar de la cola' aria-label='Quitar de la cola'>✕</button></div>";
     }).join("");
     h += "<div style='margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'>" + botonesMarcha() +
       "<button data-a='colaVaciar' style='" + est + "' title='Saca todas las metas de la cola'>Vaciar</button></div>";
     var os = d.ordenSugerido;
-    if (os && os.firma === firmaCola()) h += "<div style='margin-top:4px;color:#7fd19b;font-size:11.5px'>En otro orden termina ~" + tiempo(os.ahorro) + " antes: " + os.texto +
+    if (os && os.firma === firmaCola()) h += "<div style='margin-top:4px;color:#30d158;font-size:11.5px'>En otro orden termina ~" + tiempo(os.ahorro) + " antes: " + os.texto +
       " <button data-a='aplicarOrden' style='" + est + ";font-size:11px'>Usar ese orden</button></div>";
     // el total va en el título (el detalle, en el tooltip)
     var total = d.colaTotal && d.colaTotal.t && d.cola.length > 1 ? " · ~" + tiempo(tiempoCola(d.colaTotal)) : "";
@@ -2782,12 +2809,12 @@
     return "<div style='font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help' title=\"" + attr(tip || sinHtml(txt)) + "\"><b>" + nombre + ":</b> " + txt + "</div>";
   }
   function pintar() {
-    var h = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">Planificador <span style="font-weight:normal;font-size:11px;color:#9aa3b2" title="Versión cargada: si no coincide con la última, recarga la página (F5) y vuelve a usar el marcador">v' + VERSION + '</span></b><button data-a="x" style="' + est + '" title="Cerrar el panel (los automáticos se detienen)">✕</button></div>';
+    var h = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">Planificador <span style="font-weight:normal;font-size:11px;color:#aeaeb2" title="Versión cargada: si no coincide con la última, recarga la página (F5) y vuelve a usar el marcador">v' + VERSION + '</span></b>' + botonesEsquina() + '<button data-a="x" aria-label="Cerrar el panel" style="' + est + '" title="Cerrar el panel (los automáticos se detienen)">✕</button></div>';
     h += '<div style="display:flex;gap:6px;margin:8px 0 2px;flex-wrap:wrap"><select id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
-      '<button data-a="colaAgregar" style="' + est + ';background:#2a4a6b" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
+      '<button data-a="colaAgregar" style="' + est + ';background:#0066cc" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
       '<div style="display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap"><select id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
-      '<button data-a="juntar" style="' + est + ';background:#2f6b45" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando (titanium con las Zebras; uranium con los Dragons, que cobran titanium…). Si así llega antes, primero fabrica trade ships (más titanium por trato con las Zebras), hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
-    if (d.catnipAlerta) h += "<div style='color:#e57373;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
+      '<button data-a="juntar" style="' + est + '" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando (titanium con las Zebras; uranium con los Dragons, que cobran titanium…). Si así llega antes, primero fabrica trade ships (más titanium por trato con las Zebras), hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
+    if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
     h += htmlCola();
     h += '<div id="kgP_plan">' + vista + "</div>";
     // estado de los automáticos: una línea cada uno (el detalle, al pasar el mouse)
@@ -2810,7 +2837,7 @@
     cuales += '<label title="Mejoras de religión y del Ziggurat que se alcanzan en 30 min"><input type="checkbox" data-x="_religion"' + (d.noComprar._religion ? "" : " checked") + "> Religión (mejoras)</label>";
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
     h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
-    h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#c8cdd6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
+    h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#d1d1d6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
     if (h === ultimoHtml) return; // nada cambió: no se redibuja (el tooltip abierto no parpadea)
     ultimoHtml = h;
     var sel = document.getElementById("kgP_meta"), valor = sel ? sel.value : null, selR = document.getElementById("kgP_rec"), valorR = selR ? selR.value : (d.soloCasas ? "gatitos" : juntando() || "titanium");
@@ -3017,7 +3044,8 @@
     var a = e.target.getAttribute && e.target.getAttribute("data-a"); if (!a || calculando) return;
     var i = +(e.target.getAttribute("data-i") || 0);
     try {
-      if (a === "x") { clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); return; }
+      if (a === "x") { clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); return; }
+      if (a === "esquina") { d.esquina = e.target.getAttribute("data-e"); ponerEsquina(); guardar(); pintar(); return; }
       var cambioCola = false;
       if (a === "juntar") { await empezarJuntar(document.getElementById("kgP_rec").value); guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "colaAgregar") {
