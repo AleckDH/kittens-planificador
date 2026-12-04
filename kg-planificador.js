@@ -40,7 +40,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 lider 5 min"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 dos barras"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2005,7 +2005,7 @@
       return f;
     });
     // un solo paso (la meta): sin lista, solo la barra (el nombre ya está arriba y en la cola)
-    if (P.pasos.length === 1 && P.pasos[0].motivo === "meta" && !hechos.length && !P.barcos) return d.ejecutando ? progresoPaso(P.pasos[0], 0) : "";
+    if (P.pasos.length === 1 && P.pasos[0].motivo === "meta" && !hechos.length && !P.barcos) return d.ejecutando && d.etapaActual && d.etapaActual.job ? "<div class='tenue'>Ahora: " + (JT[d.etapaActual.job] || d.etapaActual.job) + (d.etapaActual.recurso ? " (" + titulo(d.etapaActual.recurso) + ")" : "") + "</div>" : "";
     var MAX = 5;
     h += filas.slice(0, MAX).join("");
     if (filas.length > MAX) h += det("pasosMas", (filas.length - MAX) + " más", filas.slice(MAX).join(""), false, "color:#aeaeb2;font-size:11.5px");
