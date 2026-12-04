@@ -39,7 +39,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 gold al tope"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 mas independiente"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -47,7 +47,7 @@
     try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
-    festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false }, d.on || {}); // las opciones nuevas vienen encendidas
+    festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = (d.log || []).filter(function (x) { return !/Reparto: |Plan calculado/.test(x); }); // ya no se anotan
   d.corr = d.corr || {}; // aprendido: producción real ÷ calculada, por recurso
   d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
@@ -1402,6 +1402,7 @@
     if (d.soloCasas) lista.forEach(function (x) { x.porGato = x.t / efectosEdificio(game.bld.get(x.name)).maxKittens; });
     lista.sort(function (a, b) { return d.soloCasas ? a.porGato - b.porGato : (b.limpia - a.limpia) || (a.t - b.t); }); // primero los que bajan la pollution
     if (!d.soloCasas && !d.noComprar._religion) { await esperar(); lista = candidatosReligion(M).concat(lista); }
+    if (!d.soloCasas && !d.noComprar._espacio) { await esperar(); lista = candidatosEspacio(M).concat(lista); }
     return lista;
   }
   // religión en el modo edificios (pedido el 2026-12-04): mejoras de la Order of the Sun y del Ziggurat que se alcanzan
@@ -1424,6 +1425,29 @@
     return out.sort(function (a, b) { return a.t - b.t; });
   }
   var RELIGION_MAX_SEG = 1800;
+  // espacio en el modo edificios: misiones (hasta EDIFICIOS_HORAS) y edificios del espacio que no consumen nada
+  function consumeEspacio(name) {
+    var b = null; (game.space.planets || []).forEach(function (p) { (p.buildings || []).forEach(function (x) { if (x.name === name) b = x; }); });
+    var ef = (b && b.effects) || {};
+    return !b || Object.keys(ef).some(function (k) { return (/PerTick/.test(k) && ef[k] < 0) || (k === "energyConsumption" && ef[k] > 0); });
+  }
+  function candidatosEspacio(M) {
+    var out = [];
+    ["spaceMission", "spaceBuilding"].forEach(function (type) {
+      var ops = []; try { ops = game.time.queue.getQueueOptions(type) || []; } catch (e) { callado(e); }
+      ops.forEach(function (o) {
+        try {
+          if (!o.name || yaHecha({ type: type, name: o.name })) return;
+          if (type === "spaceBuilding" && consumeEspacio(o.name)) return;
+          var p = precios(type, o.name); if (!p.length || Object.keys(topeFaltante(p)).length) return;
+          var lim = type === "spaceMission" ? A.EDIFICIOS_HORAS * 3600 : RELIGION_MAX_SEG;
+          var t = simular(M, [{ p: p }], null, null, lim).t;
+          if (isFinite(t) && t <= lim) out.push({ type: type, name: o.name, label: etiqueta(type, o.name) + " (espacio)", t: t });
+        } catch (e) { console.error(e); }
+      });
+    });
+    return out.sort(function (a, b) { return a.t - b.t; });
+  }
   // elige el edificio que tarda menos, arma su plan y lo ejecuta
   async function siguienteEdificio() {
     calculando = true;
@@ -2154,6 +2178,8 @@
     }
     if (d.on.lider && segundos % 10 === 5) ascenderLider(res); // antes que los tratos: el gold primero va al líder
     if (d.on.bsp && !pasoTrato) oroATitanio(res); // antes de cazar, para que quede catpower
+    if (d.on.explorar && segundos % 10 === 3) explorar(res); // antes de cazar
+    if (d.on.equipo && segundos % 10 === 6) { elegirLider(); ascenderOtro(res); }
     if (d.on.cazar && juntando() !== "manpower" && (lleno("manpower", 0.99) || (necesitaCaza && d.ejecutando))) {
       var reservaCaza = A.RESERVA_CAZA + (pasoTrato ? (zebras() || { catpower: 50 }).catpower * Math.min(d.plan.pasos[0].k, 50) : 0);
       var pasoFest = d.ejecutando && d.plan && d.plan.pasos[0] && d.plan.pasos[0].type === "festival";
@@ -2218,10 +2244,22 @@
     });
     return mejor;
   }
+  // si al plan le falta algo que una raza solo vende con mas embassies (minLevel), esa embassy va primero
+  function embajadaQueFalta(cap) {
+    var falta = faltaPlanAhora(), mejor = null;
+    (game.diplomacy.races || []).forEach(function (r) {
+      if (!r.unlocked || !r.embassyPrices) return;
+      var sirve = (r.sells || []).some(function (x) { return x.minLevel && r.embassyLevel < x.minLevel && falta[x.name] > 0; });
+      if (!sirve) return;
+      var p = precios("embassies", r.name), c = (p.filter(function (x) { return x.name === "culture"; })[0] || {}).val;
+      if (c > 0 && c <= cap * 0.99 && (!mejor || c < mejor.val)) mejor = { raza: r.name, titulo: r.title || r.name, val: c };
+    });
+    return mejor;
+  }
   function gastarCultura(res) {
     var cap = R("culture").maxValue, e = null;
     for (var i = 0; i < 5; i++) {
-      e = embajadaMasBarata(); if (!e || e.val > cap * 0.99) { e = null; break; }
+      e = embajadaQueFalta(cap) || embajadaMasBarata(); if (!e || e.val > cap * 0.99) { e = null; break; }
       if (e.val > libre("culture", res)) break;
       if (!comprar("embassies", e.raza)) break;
       sumar("embajadas", 1); anotar("Embassy con " + e.titulo + " (" + Math.round(e.val) + " culture)");
@@ -2322,7 +2360,7 @@
       var da = {};
       race.sells.forEach(function (x) {
         var ch = dip.getResourceTradeChance ? dip.getResourceTradeChance(x, race) : (x.chance || 0);
-        if (!(ch > 0) || !R(x.name)) return;
+        if (!(ch > 0) || !R(x.name) || (x.minLevel && (race.embassyLevel || 0) < x.minLevel)) return;
         da[x.name] = exito * Math.min(1, ch) * x.value * ratio * (1 + (race.energy || 0) * 0.02) * (1 + ((x.seasons && est) ? (x.seasons[est] || 0) : 0)) * vol;
       });
       if (race.name === "zebras") { var z = zebras(); if (z) da.titanium = z.ti; }
@@ -2377,6 +2415,51 @@
     var o = faltante(sinCol(st, colchonesBase()), lista);
     lista.forEach(function (pr) { pr.forEach(function (x) { var f = x.val - (st[x.name] || 0); if (f > 0) o[x.name] = Math.max(o[x.name] || 0, f); }); }); // también lo fabricado (beam, slab, steel…)
     return o;
+  }
+
+  // ---------- exploradores: razas nuevas (1000 de catpower, solo si queda alguna por descubrir) ----------
+  function explorar(res) {
+    var dip = game.diplomacy;
+    // los Dragons estan ocultos: solo salen explorando despues de Nuclear Fission
+    var dragones = dip.get("dragons"), hay = (dip.races || []).some(function (r) { return !r.unlocked && !r.hidden; }) || (dragones && !dragones.unlocked && game.science.get("nuclearFission").researched);
+    if (!hay || !game.diplomacyTab || !game.diplomacyTab.visible) return;
+    if (libre("manpower", res) < 1000) return;
+    var raza = dip.unlockRandomRace(); if (!raza) return;
+    game.resPool.addResEvent("manpower", -1000); actividad++;
+    anotar("Exploradores: encontraron a " + (raza.title || raza.name));
+  }
+
+  // ---------- el equipo: líder con el rasgo que sirve a la meta ----------
+  var JEFES = { scientist: "scientist", metallurgist: "metallurgist", chemist: "chemist", engineer: "engineer", wise: "wise", manager: "manager" };
+  function rasgoPara(P) {
+    if (P.type === "tech") return "scientist"; // las investigaciones cuestan menos science
+    if (P.type === "religion") return "wise";
+    var nom = precios(P.type, P.name).map(function (x) { return x.name; }), hay = function (l) { return l.some(function (r) { return nom.indexOf(r) >= 0; }); };
+    if (hay(["plate", "steel", "gear", "alloy"])) return "metallurgist";
+    if (hay(["concrate", "eludium", "kerosene", "thorium"])) return "chemist";
+    if (nom.some(esFab)) return "engineer";
+    return hay(["manpower", "furs", "ivory"]) ? "manager" : null;
+  }
+  // se mira una vez por meta, y solo en metas largas: cambiar a cada rato no sirve
+  var metaDeLider = null;
+  function elegirLider() {
+    var P = d.plan, v = game.village; if (!P || !d.ejecutando || P.type === "juntar" || !v.makeLeader) return;
+    var clave = P.type + "|" + P.name; if (clave === metaDeLider || !(P.sim && P.sim.t >= 600)) return;
+    metaDeLider = clave;
+    var rasgo = rasgoPara(P); if (!rasgo || !JEFES[rasgo] || (v.leader && v.leader.trait.name === rasgo)) return;
+    var cand = v.sim.kittens.filter(function (k) { return k.trait.name === rasgo; }).sort(function (a, b) { return b.rank - a.rank || b.exp - a.exp; })[0];
+    if (!cand) return;
+    v.makeLeader(cand); actividad++; ultimoReparto = -999; d.reestimar = true;
+    anotar("Líder nuevo: " + (cand.trait.title || rasgo) + " rango " + cand.rank + " (para " + P.label + ")");
+  }
+  // con el gold todavía en el tope (después de los tratos), asciende a un gatito con experiencia y rasgo
+  function ascenderOtro(res) {
+    var g = R("gold"), v = game.village, civ = game.science.get("civil");
+    if (!g.maxValue || g.value < g.maxValue * A.ORO_LLENO_PCT || !civ || !civ.researched || !v.sim.promote) return;
+    var libreG = g.value - ((res || {}).gold || 0);
+    var cand = v.sim.kittens.filter(function (k) { return k !== v.leader && k.trait.name !== "none" && 25 * (k.rank + 1) <= libreG && v.sim.expToPromote(k.rank, k.rank + 1, k.exp)[0]; })
+      .sort(function (a, b) { return b.rank - a.rank || b.exp - a.exp; })[0];
+    if (cand && v.sim.promote(cand, cand.rank + 1) === 1) { sumar("ascensos", 1); anotar("Ascendí a un " + (cand.trait.title || cand.trait.name) + " a rango " + cand.rank, "ascensoOtro"); }
   }
 
   // ---------- ascender al líder con gold (idea de Kitten Scientists, autoPromoteLeader) ----------
@@ -2617,6 +2700,8 @@
     ["unicornios", "Unicorns", "Compra lo que se paga antes: Unicorn Pasture o mejoras del Ziggurat (sacrificando solo lo necesario)."],
     ["festival", "Festivales", "Desde Drama. Con un plan en marcha: simula la cola entera con y sin un festival ahora (contando lo que tardan los gatitos en juntar 1500 catpower, 5000 culture y 2500 parchment, y la producción extra durante el año que dura). Si la cola termina antes, agrega el paso \"Festival\" al principio; si no, vuelve a revisar cada 10 min. Sin plan: si sube la producción al menos 5 %."],
     ["oportunidad", "Oportunidad", "Mejoras del workshop con lo que sobra: recursos casi llenos o precio chico. Nunca toca lo que reserva el plan."],
+    ["explorar", "Explorar", "Envía exploradores (1000 de catpower) cuando queda alguna raza por descubrir."],
+    ["equipo", "Equipo", "Pone de líder a un gatito con el rasgo que sirve para la meta (solo en metas de 10 min o más) y, con el gold al tope, asciende a otros."],
     ["lider", "Ascender al líder", "Sube de rango al líder cuando hay gold libre (25 × rango siguiente) y le alcanza la experiencia."],
     ["escasos", "Mantener (modo edificios)", "En el modo edificios deja gatitos para que Smelters, Calciners, Mints, Magnetos… nunca se queden sin insumos, guarda " + Math.round(A.COLCHON_SEG / 60) + " min de consumo y agrega Oil Wells si baja el oil."],
     ["mantenerSiempre", "Mantener también con tus metas", "Lo mismo que \"Mantener\", pero también mientras trabaja en tus metas y en la cola: ningún edificio se queda parado. La meta tarda algo más. Necesita \"Mantener\" encendido. Se aplica al calcular (vuelve a calcular después de cambiarlo)."],
@@ -2642,6 +2727,8 @@
         case "festival": return tec("drama");
         case "oportunidad": return game.bld.get("workshop").val > 0;
         case "lider": return res("gold") && tec("civil");
+        case "equipo": return tec("civil");
+        case "explorar": return res("manpower") && !!(game.diplomacyTab && game.diplomacyTab.visible);
         case "verde": case "polucion": return polucion();
         default: return true;
       }
@@ -2811,6 +2898,7 @@
       '<div style="display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap"><select id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
       '<button data-a="juntar" style="' + est + '" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando (titanium con las Zebras; uranium con los Dragons, que cobran titanium…). Si así llega antes, primero fabrica trade ships (más titanium por trato con las Zebras), hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
     if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
+    if (d.vuelta) h += '<div style="margin-top:6px;display:flex;gap:6px;align-items:flex-start"><span style="flex:1">' + attr(d.vuelta) + '</span><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div>';
     h += htmlCola();
     h += '<div id="kgP_plan">' + vista + "</div>";
     // estado de los automáticos: una línea cada uno (el detalle, al pasar el mouse)
@@ -2831,6 +2919,7 @@
       return '<label><input type="checkbox" data-x="' + b.name + '"' + (d.noComprar[b.name] ? "" : " checked") + "> " + etiqueta("buildings", b.name) + "</label>";
     }).join("") + "</div>";
     cuales += '<label title="Mejoras de religión y del Ziggurat que se alcanzan en 30 min"><input type="checkbox" data-x="_religion"' + (d.noComprar._religion ? "" : " checked") + "> Religión (mejoras)</label>";
+    cuales += '<label title="Misiones y edificios del espacio que no consumen nada"><input type="checkbox" data-x="_espacio"' + (d.noComprar._espacio ? "" : " checked") + "> Espacio</label>";
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
     h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
     h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#d1d1d6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
@@ -2863,6 +2952,20 @@
     if (k === "datos" && e.target.open && !antes) setTimeout(pintar, 0); // Datos se arma recién al abrirlo
   }, true);
   var ultimoHtml = "";
+  // al volver después de 10 min o más: qué pasó (se cierra con la ✕)
+  var salida = null;
+  function alCambiarVista() {
+    if (document.hidden) { salida = { t: Date.now(), tot: Object.assign({}, d.tot) }; return; }
+    if (!salida || Date.now() - salida.t < 600000) return;
+    var dif = function (k) { return Math.round((d.tot[k] || 0) - (salida.tot[k] || 0)); };
+    var l = ["compras", "tratos", "cazas", "embajadas", "ascensos"].filter(function (k) { return dif(k) > 0; }).map(function (k) { return dif(k) + " " + k; });
+    var txt = "Mientras no mirabas (" + tiempo((Date.now() - salida.t) / 1000) + "): " + (l.join(", ") || "sin compras ni tratos");
+    if (d.plan) txt += ". Ahora: " + d.plan.label + (d.ejecutando && !d.pausa ? "" : " (detenido)");
+    if (d.atasco && d.atasco.texto) txt += ". Trabado: " + sinHtml(d.atasco.texto);
+    d.vuelta = txt; salida = null; pintar();
+  }
+  if (window.__kgPlanVista) document.removeEventListener("visibilitychange", window.__kgPlanVista);
+  window.__kgPlanVista = alCambiarVista; document.addEventListener("visibilitychange", alCambiarVista);
   async function calcularYMostrar(type, name, opts) {
     calculando = true; vista = pintarPlan(); pintar();
     try { d.plan = await calcularPlan(type, name, opts); d.plan.calculadoEn = Date.now(); }
@@ -3040,7 +3143,8 @@
     var a = e.target.getAttribute && e.target.getAttribute("data-a"); if (!a || calculando) return;
     var i = +(e.target.getAttribute("data-i") || 0);
     try {
-      if (a === "x") { clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); return; }
+      if (a === "x") { clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); document.removeEventListener("visibilitychange", alCambiarVista); return; }
+      if (a === "vueltaOk") { d.vuelta = null; pintar(); return; }
       if (a === "esquina") { d.esquina = e.target.getAttribute("data-e"); ponerEsquina(); guardar(); pintar(); return; }
       var cambioCola = false;
       if (a === "juntar") { await empezarJuntar(document.getElementById("kgP_rec").value); guardar(); vista = pintarPlan(); pintar(); return; }
@@ -3195,6 +3299,8 @@
       var p = precios(type, x.name); if (!p.length || Object.keys(topeFaltante(p)).length) return;
       var t = simular(M, [{ p: p }], null, null, A.EDIFICIOS_HORAS * 3600).t; if (!isFinite(t)) return;
       var abre = Object.keys(x.unlocks || {}).reduce(function (s, k) { return s + (x.unlocks[k].length || 0); }, 0);
+      // un paso mas adelante: lo que abre lo que se desbloquea cuenta la mitad
+      ((x.unlocks || {}).tech || []).forEach(function (n) { var h = game.science.get(n); if (h) abre += Object.keys(h.unlocks || {}).reduce(function (s, k) { return s + (h.unlocks[k].length || 0); }, 0) / 2; });
       var puntos = (1 + abre) / (t + 60);
       if (!mejor || puntos > mejor.puntos) mejor = { type: type, name: x.name, label: x.label, puntos: puntos };
     };
@@ -3265,7 +3371,7 @@
   }, Math.round(1000 / A.RECOLECTAR_POR_SEG));
   window.__kgPlan = { timer: timer, timerRecolectar: timerRecolectar, caja: caja, d: d, _test: { simular: simular, calcularPlan: calcularPlan, medirSeguro: medirSeguro, opcionesUnicornio: opcionesUnicornio, reservas: reservas, caza: caza, zebras: zebras, pasosComercio: pasosComercio, infoDatos: infoDatos,
     planBarcos: planBarcos, efectoFestival: efectoFestival, festivalQuiere: festivalQuiere, oportunidad: oportunidad, lleno: lleno, infoResumen: infoResumen,
-    mantenimiento: mantenimiento, oroATitanio: oroATitanio, asignar: asignar, politica: politica,
+    explorar: explorar, elegirLider: elegirLider, rasgoPara: rasgoPara, ascenderOtro: ascenderOtro, elegirInvestigacion: elegirInvestigacion, candidatosEspacio: candidatosEspacio, gastarCultura: gastarCultura, alCambiarVista: alCambiarVista, reservas: reservas, mantenimiento: mantenimiento, oroATitanio: oroATitanio, asignar: asignar, politica: politica,
     rankingEdificios: rankingEdificios, siguienteEdificio: siguienteEdificio,
     colchones: colchones, consumoPorSeg: consumoPorSeg, encenderConsumidores: encenderConsumidores,
     tratosRazas: tratosRazas, rentabilidad: rentabilidad, ascenderLider: ascenderLider, faltaPlanAhora: faltaPlanAhora,
