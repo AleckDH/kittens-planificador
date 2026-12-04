@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 barcos aparte"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 cola entera"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1076,9 +1076,17 @@
     return conEdificio(lista[0], function () { return conVarios(lista.slice(1), fn); });
   }
 
+  // tiempo de la cola entera (items termina en la meta actual; sig = las siguientes) y de esa meta sola.
+  // Los tratos, barcos y Tradeposts se deciden por el de la cola: no gastar gold ahora si la segunda meta lo necesita (2026-12-04)
+  function tiempos(M, items, sig) {
+    var copia = function (x) { return Object.assign({}, x); };
+    var a = items.concat(sig || []).map(copia), t = tcomp(simular(M, a)), m = t;
+    if (sig && sig.length) { m = a[items.length - 1].t; if (m === undefined) m = tcomp(simular(M, items.map(copia))); }
+    return { cola: t, meta: m };
+  }
   // barcos: cada uno sube la probabilidad (+0,35 %) y la cantidad (+0,03) de titanium por trato.
   // Prueba fabricar más barcos antes de comerciar y se queda con la cantidad que termina antes.
-  async function planBarcos(M, prev, tratosAhora, pMeta, faltaTi, tBase, otrosIt) {
+  async function planBarcos(M, prev, tratosAhora, pMeta, faltaTi, tBase, otrosIt, sig) {
     var r = rec("ship"); if (!r || !tratosAhora.length) return null;
     var porVez = Object.keys(r.porVez).map(function (q) { return { name: q, val: r.porVez[q] }; });
     var mejor = null, peores = 0, hay = R("ship").value;
@@ -1090,10 +1098,10 @@
       var paso = { type: "ship", name: "ship", veces: veces, barcos: extra, motivo: "barcos",
         p: porVez.map(function (x) { return { name: x.name, val: x.val * veces }; }), gana: { ship: extra } };
       var items = prev.concat([{ p: paso.p, gana: paso.gana }]).concat(tr.map(itemTrato)).concat((otrosIt || []).map(function (x) { return Object.assign({}, x); })).concat([{ p: pMeta }]);
-      var t = tcomp(simular(M, items));
+      var tt = tiempos(M, items, sig), t = tt.cola;
       await esperar();
       var ref = mejor ? mejor.t : tBase;
-      if (t < ref - 60) { mejor = { paso: paso, tratos: tr, t: t }; peores = 0; }
+      if (t < ref - 60) { mejor = { paso: paso, tratos: tr, t: t, tMeta: tt.meta }; peores = 0; }
       else if (++peores >= 2) break; // ya no mejora
     }
     if (mejor) mejor.paso.ahorro = tBase - mejor.t;
@@ -1102,7 +1110,7 @@
 
   // Tradeposts: con Caravanserai cada uno sube la relación con las Zebras (+0,35 %): menos tratos fallidos y más titanium.
   // Prueba construir algunos antes de comerciar (hasta llegar al 100 % de éxito) y se queda con la cantidad que termina antes.
-  async function planTradeposts(M, prev, pasoBarcos, pMeta, faltaTi, tBase, otrosIt) {
+  async function planTradeposts(M, prev, pasoBarcos, pMeta, faltaTi, tBase, otrosIt, sig) {
     var z = zebras(); if (!z || !faltaTi || z.exito >= 1) return null;
     var tp = game.bld.getBuildingExt("tradepost"), sube = (tp.meta.effects || {}).standingRatio || 0;
     if (!(sube > 0) || !tp.meta.unlocked) return null; // sin Caravanserai no cambian el titanium
@@ -1118,10 +1126,10 @@
       var tr = pasosComercio(faltaTi, barcos, n * sube);
       var items = prev.concat(pasos.map(function (x) { return { p: x.p }; })).concat(pasoBarcos.map(function (x) { return { p: x.p, gana: x.gana }; }))
         .concat(tr.map(itemTrato)).concat((otrosIt || []).map(function (x) { return Object.assign({}, x); })).concat([{ p: pMeta }]);
-      var t = tcomp(simular(M, items));
+      var tt = tiempos(M, items, sig), t = tt.cola;
       await esperar();
       var ref = mejor ? mejor.t : tBase;
-      if (t < ref - 60) { mejor = { pasos: pasos, tratos: tr, t: t, n: n }; peores = 0; }
+      if (t < ref - 60) { mejor = { pasos: pasos, tratos: tr, t: t, tMeta: tt.meta, n: n }; peores = 0; }
       else if (++peores >= 2) break;
     }
     if (mejor) mejor.pasos.forEach(function (x) { x.ahorro = (tBase - mejor.t) / mejor.n; x.exito = Math.min(1, z.exito + mejor.n * sube); });
@@ -1132,9 +1140,9 @@
   // Smelters y no comerciaba; los Griffins y las Zebras venden iron). Por cada recurso que falta, la raza que más da por trato
   // (sin las que cobran titanium ni con lo mismo que falta); prueba cubrir 25 %, 50 %, 75 % y 100 % con tratos y se queda con
   // lo que termina antes (≥ 1 min y ≥ 3 %). La simulación cuenta el gold, lo que piden y el catpower (hunters).
-  async function planTratosRecurso(M, items, tBase) {
+  async function planTratosRecurso(M, items, tBase, tMeta, sig) {
     var stock = {}; game.resPool.resources.forEach(function (r) { stock[r.name] = r.value; });
-    var falta = faltante(stock, items.map(function (x) { return x.p; })), opciones = null, elegidos = [], t0 = tBase;
+    var falta = faltante(stock, items.map(function (x) { return x.p; })), opciones = null, elegidos = [], t0 = tBase, m0 = tMeta;
     var cand = Object.keys(falta).filter(function (r) { return r !== "titanium" && r !== "manpower" && falta[r] > 1e-6 && !esFab(r); });
     for (var c = 0; c < cand.length; c++) {
       var r = cand[c], o = null;
@@ -1147,19 +1155,19 @@
       var mejor = null, peores = 0;
       for (var f = 1; f <= 4; f++) {
         var pasos = pasosRaza(o, r, falta[r] * f / 4);
-        var its = items.slice(0, -1).concat(pasos.map(itemTrato)).concat(items.slice(-1)).map(function (x) { return Object.assign({}, x); });
-        var t = tcomp(simular(M, its));
+        var its = items.slice(0, -1).concat(pasos.map(itemTrato)).concat(items.slice(-1));
+        var tt = tiempos(M, its, sig), t = tt.cola;
         await esperar();
         var ref = mejor ? mejor.t : t0;
-        if (t < ref - 60 && t < t0 * (1 - A.AYUDA_MIN_PCT)) { mejor = { pasos: pasos, t: t }; peores = 0; }
+        if (t < ref - 60 && t < t0 - m0 * A.AYUDA_MIN_PCT) { mejor = { pasos: pasos, t: t, tMeta: tt.meta }; peores = 0; }
         else if (++peores >= 2) break;
       }
       if (!mejor) continue;
       mejor.pasos.forEach(function (s) { s.ahorro = (t0 - mejor.t) / mejor.pasos.length; });
       elegidos = elegidos.concat(mejor.pasos);
-      items = items.slice(0, -1).concat(mejor.pasos.map(itemTrato)).concat(items.slice(-1)); t0 = mejor.t;
+      items = items.slice(0, -1).concat(mejor.pasos.map(itemTrato)).concat(items.slice(-1)); t0 = mejor.t; m0 = mejor.tMeta;
     }
-    return elegidos.length ? { pasos: elegidos, items: items, t: t0 } : null;
+    return elegidos.length ? { pasos: elegidos, items: items, t: t0, tMeta: m0 } : null;
   }
 
   // =================== QUE NO SE ACABE NADA ===================
@@ -1364,28 +1372,30 @@
     var items = itemsAlm.concat(tratos.map(itemTrato)).concat(otrosIt).concat([{ p: pMeta }]);
     var base = simular(M, items, null, null), tAhora = tcomp(base);
     var tAhoraSinNada = tAhora; // para mostrar cuánto ahorran barcos y ayudas
+    // el resto de la cola: barcos, Tradeposts y tratos solo si la cola entera termina antes (tCol; tAhora es esta meta sola)
+    var sig = itemsSiguientes(siguientes, items.map(function (x) { return x.p; }), alm.extra, M);
+    var tCol = sig.length ? tiempos(M, items, sig).cola : tAhora;
     // ¿conviene fabricar barcos antes de comerciar?
     // (también en "Juntar": solo si hay tratos con las Zebras, p. ej. titanium, o uranium porque los Dragons cobran titanium)
-    var barcos = await planBarcos(M, itemsAlm, tratos, pMeta, faltaTi, tAhora, otrosIt), pasoBarcos = [];
+    var barcos = await planBarcos(M, itemsAlm, tratos, pMeta, faltaTi, tCol, otrosIt, sig), pasoBarcos = [];
     // en "Juntar" los barcos van aparte: no frenan los tratos mientras falta iron (2026-12-04)
     var aparte = null; if (barcos && junta) { aparte = barcos.paso; barcos = null; }
     if (barcos) {
-      tratos = barcos.tratos; pasoBarcos = [barcos.paso]; tAhora = barcos.t;
+      tratos = barcos.tratos; pasoBarcos = [barcos.paso]; tCol = barcos.t; tAhora = barcos.tMeta;
       items = itemsAlm.concat([{ p: barcos.paso.p, gana: barcos.paso.gana }])
         .concat(tratos.map(itemTrato)).concat(otrosIt).concat([{ p: pMeta }]);
     }
     // ¿conviene construir Tradeposts antes? (con Caravanserai suben el éxito con las Zebras: +0,35 % c/u)
-    var postes = junta ? null : await planTradeposts(M, itemsAlm, pasoBarcos, pMeta, faltaTi, tAhora, otrosIt), pasosPostes = [];
+    var postes = junta ? null : await planTradeposts(M, itemsAlm, pasoBarcos, pMeta, faltaTi, tCol, otrosIt, sig), pasosPostes = [];
     if (postes) {
-      tratos = postes.tratos; pasosPostes = postes.pasos; tAhora = postes.t;
+      tratos = postes.tratos; pasosPostes = postes.pasos; tCol = postes.t; tAhora = postes.tMeta;
       items = itemsAlm.concat(pasosPostes.map(function (x) { return { p: x.p }; })).concat(pasoBarcos.map(function (x) { return { p: x.p, gana: x.gana }; }))
         .concat(tratos.map(itemTrato)).concat(otrosIt).concat([{ p: pMeta }]);
     }
     // ¿conviene comprar a otras razas lo que tarda en entrar? (iron a los Griffins o las Zebras, etc.)
-    var trRec = await planTratosRecurso(M, items, tAhora);
-    if (trRec) { otros = otros.concat(trRec.pasos); items = trRec.items; tAhora = trRec.t; }
-    // el resto de la cola: las ayudas se eligen para terminar la cola entera antes, sin atrasar esta meta
-    var sig = itemsSiguientes(siguientes, items.map(function (x) { return x.p; }), alm.extra, M);
+    var trRec = await planTratosRecurso(M, items, tCol, tAhora, sig);
+    if (trRec) { otros = otros.concat(trRec.pasos); items = trRec.items; tAhora = trRec.tMeta; }
+    // las ayudas también se eligen para terminar la cola entera antes, sin atrasar esta meta
     var ayudas = junta ? [] : await planAyudas(M, items, tAhora, sig);
     // mismo orden que la simulación: primero lo que sostiene la producción, las ayudas, almacenamiento, barcos, tratos y la meta
     // las ayudas "después" (para las metas siguientes de la cola) van tras la meta: no la atrasan
@@ -1459,7 +1469,14 @@
     // lo ya fabricado para las metas siguientes de la cola (plates, steel…) tampoco se gasta en otra cosa
     var fc = sinCola ? {} : fabricadosCola();
     Object.keys(fc).forEach(function (r) { o[r] = (o[r] || 0) + Math.min(fc[r], Math.max(0, R(r).value - (o[r] || 0))); });
+    // el gold de las metas siguientes tampoco se gasta en tratos sueltos ni en el líder
+    var oro = sinCola ? 0 : oroCola(); if (oro > 0) o.gold = Math.min(R("gold").maxValue || Infinity, (o.gold || 0) + oro);
     return o;
+  }
+  function oroCola() {
+    var desde = d.plan && d.plan.metaHecha ? 0 : 1; if (!d.plan || !d.plan.deCola || d.cola.length <= desde) return 0;
+    var s = 0; preciosCola(desde).forEach(function (p) { p.forEach(function (x) { if (x.name === "gold") s += x.val; }); });
+    return s;
   }
   // lo fabricado (no materias primas) que piden las metas siguientes de la cola
   function fabricadosCola() {
