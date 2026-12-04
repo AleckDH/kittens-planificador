@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 orden y porques"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 orden y porques 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1898,11 +1898,19 @@
     if (hechos.length) h += det("hechos", "✓ Hechos (" + hechos.length + ")", hechos.slice(-10).map(function (x) {
       return "<div style='color:#7fd19b'>✓ " + x.texto + " <span style='color:#9aa3b2'>(" + hora(x.t) + ")</span></div>";
     }).join(""), false, "color:#7fd19b;font-size:11.5px");
-    var filas = P.pasos.map(function (p, i) {
+    // el mismo edificio varias veces seguidas va en una línea: "Oil Well ×5"
+    var grupos = [];
+    P.pasos.forEach(function (p, i) {
+      var g = grupos[grupos.length - 1];
+      if (g && p.type === "buildings" && g.p.type === p.type && g.p.name === p.name && g.p.motivo === p.motivo && !g.p.despues === !p.despues) g.n++;
+      else grupos.push({ p: p, i: i, n: 1 });
+    });
+    var filas = grupos.map(function (gr, j) {
+      var p = gr.p, i = gr.i;
       var actual = i === 0 && d.ejecutando, et = textoEtapas(P, i);
       var tip = sinHtml(textoPaso(p)) + (et ? "\n\nEtapas (todos los libres a un oficio a la vez):\n" + et : "");
       var f = "<div title=\"" + attr(tip) + "\" style='margin-top:2px;cursor:help" + (actual ? ";color:#fff" : "") + "'>" +
-        (actual ? "▶ " : "<span style='color:#9aa3b2'>" + (i + 1) + ".</span> ") + cortoPaso(p) + "</div>";
+        (actual ? "▶ " : "<span style='color:#9aa3b2'>" + (j + 1) + ".</span> ") + cortoPaso(p) + (gr.n > 1 ? " <b>×" + gr.n + "</b>" : "") + "</div>";
       if (actual) f += progresoPaso(p, 14);
       return f;
     });
