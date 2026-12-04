@@ -41,12 +41,12 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 religion y blueprints 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 gatitos"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.soloCasas = g.soloCasas; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) {}
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, oroTitanio: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true }, d.on || {}); // las opciones nuevas vienen encendidas
@@ -65,7 +65,7 @@
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 40), tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
-        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {} }));
+        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas }));
     } catch (e) {}
   }
   function esperar() { return new Promise(function (r) { setTimeout(r, 0); }); } // deja respirar al juego
@@ -89,15 +89,21 @@
   }
   function textoLimite() { return A.HORAS_MAX >= 48 ? Math.round(A.HORAS_MAX / 24) + " días" : A.HORAS_MAX + " h"; }
   function hora(ts) { var t = ts ? new Date(ts) : new Date(); return ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2); }
-  var ultNota = null; // {clave, linea, datos}: lo repetido se acumula en la misma línea de la bitácora
+  var notas = {}; // tratos: {clave: {linea, datos}} para sumar cantidades
+  // el mismo mensaje con otros números es "el mismo": se acumula en una línea (arriba, con ×N)
+  function claveNota(t) { return t.replace(/^\d\d:\d\d /, "").replace(/ ×\d+$/, "").replace(/\d[\d.,]*( ?[KM]\b)?/g, "#"); }
   function anotar(txt, clave, datos) {
-    var linea = hora() + " " + txt;
-    if (clave && ultNota && ultNota.clave === clave && d.log[0] === ultNota.linea) d.log[0] = linea; else d.log.unshift(linea);
-    ultNota = clave ? { clave: clave, linea: linea, datos: datos } : null;
-    d.log.length = Math.min(d.log.length, 40);
+    var linea = hora() + " " + txt, i = -1;
+    if (clave) { i = notas[clave] ? d.log.indexOf(notas[clave].linea) : -1; notas[clave] = { linea: linea, datos: datos }; }
+    else {
+      var k = claveNota(txt); i = d.log.findIndex(function (l) { return claveNota(l) === k; });
+      if (i >= 0) { var m = / ×(\d+)$/.exec(d.log[i]); linea += " ×" + (m ? +m[1] + 1 : 2); }
+    }
+    if (i >= 0) d.log.splice(i, 1);
+    d.log.unshift(linea); d.log.length = Math.min(d.log.length, 40);
   }
   function anotarTrato(raza, n, gana) { // gana: {recurso: cantidad}
-    var clave = "trato|" + raza, previo = ultNota && ultNota.clave === clave && d.log[0] === ultNota.linea ? ultNota.datos : { n: 0, gana: {} };
+    var clave = "trato|" + raza, previo = notas[clave] && d.log.indexOf(notas[clave].linea) >= 0 ? notas[clave].datos : { n: 0, gana: {} };
     previo.n += n; Object.keys(gana).forEach(function (r) { previo.gana[r] = (previo.gana[r] || 0) + gana[r]; });
     var txt = Object.keys(previo.gana).filter(function (r) { return Math.abs(previo.gana[r]) > 1e-6; }).map(function (r) { return "+" + num(previo.gana[r]) + " " + titulo(r); }).join(", ");
     anotar("Comercié " + previo.n + " veces con " + raza + ": " + (txt || "nada"), clave, previo);
@@ -1349,7 +1355,8 @@
     var cands = game.bld.buildingsData.filter(function (b) {
       if (!b.unlocked || d.noComprar[b.name] || A.EDIFICIOS_EXCLUIR.indexOf(b.name) >= 0 || consumeSinSostener(b, M)) return false; // p. ej. un Magneto con el oil bajando
       if (contamina(b.name)) return false; // medioambiente: nada que suba la pollution
-      if (!sirveInvestigar(b, nec, M) && !limpiaBastante(b.name)) return false; // los que limpian siguen valiendo (opción "verde")
+      if (d.soloCasas) { if (!(efectosEdificio(b).maxKittens > 0)) return false; }
+      else if (!sirveInvestigar(b, nec, M) && !limpiaBastante(b.name)) return false; // los que limpian siguen valiendo (opción "verde")
       var meta = game.bld.getBuildingExt(b.name).meta;
       if (meta.limitBuild && meta.val >= meta.limitBuild) return false;
       var p = game.bld.getPrices(b.name);
@@ -1361,7 +1368,8 @@
       if (isFinite(t)) lista.push({ name: b.name, label: etiqueta("buildings", b.name) + (limpiaBastante(b.name) ? " (limpia)" : ""), t: t, limpia: limpiaBastante(b.name) });
       if (i % 4 === 3) await esperar();
     }
-    lista.sort(function (a, b) { return (b.limpia - a.limpia) || (a.t - b.t); }); // primero los que bajan la pollution
+    if (d.soloCasas) lista.forEach(function (x) { x.porGato = x.t / efectosEdificio(game.bld.get(x.name)).maxKittens; });
+    lista.sort(function (a, b) { return d.soloCasas ? a.porGato - b.porGato : (b.limpia - a.limpia) || (a.t - b.t); }); // primero los que bajan la pollution
     return lista;
   }
   // elige el edificio que tarda menos, arma su plan y lo ejecuta
@@ -2588,7 +2596,7 @@
     if (!P) {
       if (d.colaActiva && d.cola.length) return "<div style='color:#7fd19b;margin-top:6px'>Cola: preparando " + d.cola[0].label + "…</div>";
       if (d.cola.length) return "<div style='color:#9aa3b2;margin-top:6px'>Presiona <b>Recalcular</b> para ver el plan, o <b>Empezar</b>.</div>";
-      if (d.modoEdificios && d.on.edificios) return "<div style='color:#7fd19b;margin-top:6px;cursor:help' title=\"" + attr(rk ? "Últimos candidatos:\n" + rk : "") + "\">Modo edificios: buscando el que tarde menos… <button data-a='detener' style='" + est + ";background:#6b2f2f'>Detener</button></div>";
+      if (d.modoEdificios && (d.on.edificios || d.soloCasas)) return "<div style='color:#7fd19b;margin-top:6px;cursor:help' title=\"" + attr(rk ? "Últimos candidatos:\n" + rk : "") + "\">" + (d.soloCasas ? "Gatitos: buscando la casa más rápida" : "Modo edificios: buscando el que tarde menos") + "… <button data-a='detener' style='" + est + ";background:#6b2f2f'>Detener</button></div>";
       return "<div style='color:#9aa3b2;margin-top:6px'>Elige una meta y presiona <b>Agregar</b>: se suma a la cola y se calcula el plan.</div>" +
         "<div style='margin-top:4px'><button data-a='edificios' style='" + est + "' title='Sin meta: compra uno tras otro el edificio que tarde menos.'>Solo comprar edificios</button></div>";
     }
@@ -2684,7 +2692,7 @@
     h += '<div style="display:flex;gap:6px;margin:8px 0 2px;flex-wrap:wrap"><select id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
       '<button data-a="colaAgregar" style="' + est + ';background:#2a4a6b" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
       '<div style="display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap"><select id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
-      '<button data-a="juntar" style="' + est + ';background:#2f6b45" title="No compra nada: junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando (titanium con las Zebras; uranium con los Dragons, que cobran titanium…). Si así llega antes, primero fabrica trade ships (más titanium por trato con las Zebras), hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
+      '<button data-a="juntar" style="' + est + ';background:#2f6b45" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando (titanium con las Zebras; uranium con los Dragons, que cobran titanium…). Si así llega antes, primero fabrica trade ships (más titanium por trato con las Zebras), hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
     if (d.catnipAlerta) h += "<div style='color:#e57373;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
     h += htmlCola();
     h += '<div id="kgP_plan">' + vista + "</div>";
@@ -2706,10 +2714,10 @@
     }).join("") + "</div>";
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
     h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
-    h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#c8cdd6;max-height:90px;overflow:auto;overscroll-behavior:contain'>" + (d.log.slice(0, 20).join("<br>") || "—") + "</div>", false);
+    h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#c8cdd6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
     if (h === ultimoHtml) return; // nada cambió: no se redibuja (el tooltip abierto no parpadea)
     ultimoHtml = h;
-    var sel = document.getElementById("kgP_meta"), valor = sel ? sel.value : null, selR = document.getElementById("kgP_rec"), valorR = selR ? selR.value : (juntando() || "titanium");
+    var sel = document.getElementById("kgP_meta"), valor = sel ? sel.value : null, selR = document.getElementById("kgP_rec"), valorR = selR ? selR.value : (d.soloCasas ? "gatitos" : juntando() || "titanium");
     // al redibujar no se pierde dónde estaba el scroll (de la bitácora ni del panel)
     var lg = document.getElementById("kgP_log"), sl = lg ? lg.scrollTop : 0, sh = lg ? lg.scrollHeight : 0, sc = caja.scrollTop;
     caja.innerHTML = h;
@@ -2803,7 +2811,7 @@
   async function empezar() {
     if (!d.cola.length) return;
     if (d.plan && d.plan.auto) { d.plan = null; d.ejecutando = false; }
-    d.modoEdificios = false; d.colaActiva = true; d.pausa = false;
+    d.modoEdificios = false; d.soloCasas = false; d.colaActiva = true; d.pausa = false;
     var c0 = d.cola[0];
     // con un plan viejo (más de 1 min), lo vuelve a calcular: lo que hay cambió
     if (!(d.plan && d.plan.deCola && d.plan.type === c0.type && d.plan.name === c0.name && Date.now() - (d.plan.calculadoEn || 0) < 60000)) await calcularCola();
@@ -2813,7 +2821,7 @@
   }
   function detener() {
     var habia = d.ejecutando || d.colaActiva || d.modoEdificios;
-    d.ejecutando = false; d.colaActiva = false; d.pausa = false; d.modoEdificios = false;
+    d.ejecutando = false; d.colaActiva = false; d.pausa = false; d.modoEdificios = false; d.soloCasas = false;
     if (d.plan && (d.plan.auto || d.plan.type === "juntar")) { if (d.plan.type === "juntar") anotar("Dejé de juntar " + titulo(d.plan.name)); d.plan = null; }
     if (d.plan) d.plan.inicio = null; // al volver a empezar, el cronómetro arranca de cero
     if (habia) anotar("Detenido" + (d.cola.length ? " (la cola queda guardada)" : ""));
@@ -2821,6 +2829,11 @@
   var colaIniciando = false, colaError = -1e9;
   // "Juntar" un recurso: para lo que esté andando (la cola queda guardada) y junta ese recurso hasta que lo detengas
   async function empezarJuntar(r) {
+    if (r === "gatitos") { // más gatitos: compra casas, la más rápida por gatito, hasta que la detengas
+      detener(); d.plan = null; d.soloCasas = true; d.modoEdificios = true; ultimaBusqueda = -999;
+      anotar("Juntar gatitos: compro casas (Hut, Log House, Mansion) hasta que presiones Detener");
+      return;
+    }
     if (!R(r)) return;
     detener(); d.juntarMeta = null;
     await calcularYMostrar("juntar", r, {});
@@ -2829,7 +2842,7 @@
     anotar("Juntar " + titulo(r) + " hasta " + (R(r).maxValue > 0 ? "el tope (" + num(R(r).maxValue) + ")" : num(objetivoJuntar(r)) + " y sigue") + ": sin comprar nada");
   }
   function opcionesRecurso() {
-    return game.resPool.resources.filter(function (r) { return r.unlocked && r.name !== "catnip"; })
+    return '<option value="gatitos">Gatitos (más casas)</option>' + game.resPool.resources.filter(function (r) { return r.unlocked && r.name !== "catnip" && r.name !== "kittens"; })
       .sort(function (a, b) { return titulo(a.name).localeCompare(titulo(b.name)); })
       .map(function (r) { return '<option value="' + r.name + '">' + attr(titulo(r.name)) + (r.maxValue > 0 ? "" : " (sin tope)") + "</option>"; }).join("");
   }
@@ -2862,7 +2875,7 @@
           d.cola.push({ type: v2[0], name: v2[1], label: lab }); anotar("Cola: agregué " + lab); cambioCola = !juntando();
           if (juntando()) anotar("Sigo juntando " + titulo(juntando()) + ": la cola empieza cuando presiones Detener y Empezar");
           if ((d.plan && d.plan.auto) || (!d.plan && d.modoEdificios)) { // el modo edificios en marcha le cede el paso a la cola
-            var corria = d.ejecutando || d.modoEdificios; if (d.plan) d.plan = null; d.ejecutando = false; d.modoEdificios = false;
+            var corria = d.ejecutando || d.modoEdificios; if (d.plan) d.plan = null; d.ejecutando = false; d.modoEdificios = false; d.soloCasas = false;
             if (corria) { await empezar(); cambioCola = false; }
           }
         }
@@ -2876,7 +2889,7 @@
       if (a === "detener") detener();
       if (a === "pausa") { d.pausa = !d.pausa; cronometroPausa(); anotar(d.pausa ? "En pausa" : "Reanudado"); }
       if (a === "resumen0") { d.tot = {}; d.totDesde = Date.now(); }
-      if (a === "edificios") { d.modoEdificios = true; ultimaBusqueda = -999; anotar("Modo edificios: compra el edificio que tarde menos"); }
+      if (a === "edificios") { d.soloCasas = false; d.modoEdificios = true; ultimaBusqueda = -999; anotar("Modo edificios: compra el edificio que tarde menos"); }
       guardar(); vista = pintarPlan(); pintar();
     } catch (er) { console.error(er); anotar("Error: " + er.message); pintar(); }
   });
@@ -2986,7 +2999,7 @@
       // si el cálculo falla, espera 1 min antes de reintentar (antes recalculaba cada segundo y trababa el juego)
       siguienteDeCola().catch(function (e) { colaError = segundos; console.error(e); anotar("Cola: error " + e.message + " (reintento en 1 min)"); });
     }
-    else if (!d.plan && d.modoEdificios && d.on.edificios && !d.colaActiva && !d.pausa && segundos - ultimaBusqueda >= 30) {
+    else if (!d.plan && d.modoEdificios && (d.on.edificios || d.soloCasas) && !d.colaActiva && !d.pausa && segundos - ultimaBusqueda >= 30) {
       ultimaBusqueda = segundos;
       siguienteEdificio().catch(function (e) { console.error(e); anotar("Edificios: error " + e.message); });
     }
