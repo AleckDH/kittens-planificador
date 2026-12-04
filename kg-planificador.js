@@ -39,7 +39,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-04 apagar y lider"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-04 sin spoilers"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -161,6 +161,23 @@
   var TIPOS_RELIGION = [["religion", "Religión (Order of the Sun)"], ["zigguratUpgrades", "Ziggurats"], ["transcendenceUpgrades", "Trascendencia"],
     ["policies", "Políticas (no se deshacen)"], ["embassies", "Embassies"], ["zebraUpgrades", "Mejoras de las Zebras"], ["spaceMission", "Misiones espaciales"],
     ["spaceBuilding", "Edificios del espacio"], ["chronoforge", "Chronoforge"], ["voidSpace", "Void"]];
+  // sin spoilers (pedido el 2026-12-04): cada tipo se muestra y se compra solo si su parte del juego ya está a la vista
+  function conocido(type) {
+    try {
+      var tab = function (t) { return !!(game[t] && game[t].visible); };
+      var tec = function (n) { var x = game.science.get(n); return !!(x && x.researched); };
+      switch (type) {
+        case "religion": return tab("religionTab") && game.resPool.get("faith").value + (game.religion.faith || 0) > 0;
+        case "zigguratUpgrades": return game.bld.get("ziggurat").val > 0;
+        case "transcendenceUpgrades": return game.religion.religionUpgrades.some(function (u) { return u.name === "transcendence" && u.val > 0; });
+        case "policies": return tec("civil");
+        case "embassies": case "zebraUpgrades": return tab("diplomacyTab");
+        case "spaceMission": case "spaceBuilding": return tab("spaceTab");
+        case "chronoforge": case "voidSpace": return tab("timeTab");
+        default: return true;
+      }
+    } catch (e) { callado(e); return false; }
+  }
   function esReligion(type) { return TIPOS_RELIGION.some(function (t) { return t[0] === type; }); }
   // ---------- recetas ----------
   var RECETAS = {};
@@ -1413,7 +1430,7 @@
   // en RELIGION_MAX_SEG; van antes que los edificios. Ni Trascendencia ni Políticas
   function candidatosReligion(M) {
     var out = [];
-    ["religion", "zigguratUpgrades"].forEach(function (type) {
+    ["religion", "zigguratUpgrades"].filter(conocido).forEach(function (type) {
       var ops = []; try { ops = game.time.queue.getQueueOptions(type) || []; } catch (e) { callado(e); }
       ops.forEach(function (o) {
         try {
@@ -1446,7 +1463,7 @@
   }
   function candidatosEspacio(M) {
     var out = [], investigar = hayQueInvestigar(M);
-    ["spaceMission", "spaceBuilding"].forEach(function (type) {
+    ["spaceMission", "spaceBuilding"].filter(conocido).forEach(function (type) {
       var ops = []; try { ops = game.time.queue.getQueueOptions(type) || []; } catch (e) { callado(e); }
       ops.forEach(function (o) {
         try {
@@ -2488,7 +2505,7 @@
       if (b && !(d.apagadosMano || {})[n]) { ponerOn(b, b.val); anotar("Encendí " + etiqueta("buildings", n) + (motivo ? " (" + motivo + ")" : "")); }
     });
   }
-  function tiempoPlan() {
+  function segundosMeta() {
     var items = [];
     for (var i = 0; i < d.plan.pasos.length; i++) {
       var p = d.plan.pasos[i];
@@ -2502,13 +2519,13 @@
     if (!d.on.apagar) { encenderLoMio(); return; }
     if (!d.plan || !d.ejecutando) { if (!d.ejecutando && !d.modoEdificios && !d.colaActiva) encenderLoMio("sin meta"); return; }
     if (d.pausa || d.plan.type === "juntar" || !d.plan.pasos.length) return;
-    var base = tiempoPlan(), min = Math.max(60, base * A.AYUDA_MIN_PCT), mejor = null;
+    var base = segundosMeta(), min = Math.max(60, base * A.AYUDA_MIN_PCT), mejor = null;
     game.bld.buildingsData.forEach(function (b) {
       var mio = d.apagadosScript[b.name];
       if (b.name === "smelter" || !b.val || typeof b.on !== "number" || (d.apagadosMano || {})[b.name]) return;
       if (!mio && (!b.on || !consumeAlgo(b) || Date.now() - ((d.encendidoPorElla || {})[b.name] || 0) < 3600000)) return;
       var antes = b.on, t;
-      try { b.on = mio ? b.val : 0; game.updateCaches(); verBld++; t = tiempoPlan(); }
+      try { b.on = mio ? b.val : 0; game.updateCaches(); verBld++; t = segundosMeta(); }
       finally { b.on = antes; game.updateCaches(); verBld++; }
       if (mio) { // ya no hace falta tenerlo apagado
         if (isFinite(t) && !(t - base >= min / 2)) { delete d.apagadosScript[b.name]; ponerOn(b, b.val); anotar("Encendí " + etiqueta("buildings", b.name) + " (ya no hace falta apagado)"); }
@@ -2754,7 +2771,7 @@
       }).join("") + "</optgroup>";
     }
     var rel = TIPOS_RELIGION.map(function (t) {
-      var l = []; try { l = (game.time.queue.getQueueOptions(t[0]) || []).filter(function (o) { return o.name; }); } catch (e) { callado(e); }
+      var l = []; if (conocido(t[0])) try { l = (game.time.queue.getQueueOptions(t[0]) || []).filter(function (o) { return o.name; }); } catch (e) { callado(e); }
       return grupo(t[1], l, t[0]);
     }).join("");
     return grupo("Investigaciones", techs, "tech") + grupo("Mejoras del workshop", ups, "upgrades") + grupo("Edificios", blds, "buildings") + rel;
@@ -2765,9 +2782,9 @@
     ["cielo", "Observe the sky", "Pulsa el botón del cielo cuando aparece."],
     ["cazar", "Cazar", "Caza cuando el catpower se llena o el plan necesita furs/ivory. Deja " + A.RESERVA_CAZA + " de catpower."],
     ["manuscript", "Culture", "Con la culture al " + Math.round(A.CULTURA_PCT * 100) + " %: primero embassies (la más barata, mientras quepa en el tope); después manuscripts, solo si los furs no bajaron en los últimos 5 min."],
-    ["bsp", "Refinar al tope", "Todo lo que se refina para no perder lo que se produce. Catnip: al 99 %, refina de a 5 en wood (en invierno aguanta con lo guardado; nunca bajo el " + Math.round(A.CATNIP_MIN_REFINAR * 100) + " %). Steel: cada " + A.STEEL_CADA_SEG + " s con el coal y el iron que el plan no necesita. Coal, wood, minerals, iron y oil nunca llegan al tope: si en " + A.ANTES_TOPE_SEG + " s se llenarían, fabrica steel, beam, slab, plate o plastic (kerosene si plastic no está desbloqueado) con el " + Math.round(A.FABRICAR_PCT * 100) + " % del material (o lo que entra en ese tiempo, si es más). Así no se pierde lo que se produce ni los Smelters trabajan para nada. Gold: al llegar al tope lo gasta en tratos (por lo que le falta al plan, el más rentable o titanium). Nunca toca lo que reserva el plan."],
+    ["bsp", "Refinar al tope", "Para no perder lo que se produce: lo que está por llenarse se refina o se fabrica (el catnip, nunca bajo el " + Math.round(A.CATNIP_MIN_REFINAR * 100) + " %), y el gold lleno se gasta en tratos. Nunca toca lo que reserva el plan."],
     ["fe", "Fe", "Compra la mejora de religión más barata que alcance; si no conviene esperar, Praise the sun."],
-    ["unicornios", "Unicorns", "Compra lo que se paga antes: Unicorn Pasture o mejoras del Ziggurat (sacrificando solo lo necesario)."],
+    ["unicornios", "Unicorns", "Compra la mejora de unicorns que se paga antes."],
     ["festival", "Festivales", "Desde Drama. Con un plan en marcha: simula la cola entera con y sin un festival ahora (contando lo que tardan los gatitos en juntar 1500 catpower, 5000 culture y 2500 parchment, y la producción extra durante el año que dura). Si la cola termina antes, agrega el paso \"Festival\" al principio; si no, vuelve a revisar cada 10 min. Sin plan: si sube la producción al menos 5 %."],
     ["oportunidad", "Oportunidad", "Mejoras del workshop con lo que sobra: recursos casi llenos o precio chico. Nunca toca lo que reserva el plan."],
     ["apagar", "Apagar si acelera", "Cada 2 min: apaga un edificio que consume si así la meta llega al menos 1 min y 3 % antes, y lo enciende cuando ya no hace falta. Nunca los Smelters ni lo que apagas tú."],
@@ -2967,7 +2984,7 @@
     h += '<div style="display:flex;gap:6px;margin:8px 0 2px;flex-wrap:wrap"><select id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
       '<button data-a="colaAgregar" style="' + est + ';background:#0066cc" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
       '<div style="display:flex;gap:6px;margin:4px 0 2px;flex-wrap:wrap"><select id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
-      '<button data-a="juntar" style="' + est + '" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando (titanium con las Zebras; uranium con los Dragons, que cobran titanium…). Si así llega antes, primero fabrica trade ships (más titanium por trato con las Zebras), hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
+      '<button data-a="juntar" style="' + est + '" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando, hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
     if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
     if (d.vuelta) h += '<div style="margin-top:6px;display:flex;gap:6px;align-items:flex-start"><span style="flex:1">' + attr(d.vuelta) + '</span><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div>';
     h += htmlCola();
@@ -2989,8 +3006,8 @@
     var cuales = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + game.bld.buildingsData.filter(function (b) { return b.unlocked && A.EDIFICIOS_EXCLUIR.indexOf(b.name) < 0; }).map(function (b) {
       return '<label><input type="checkbox" data-x="' + b.name + '"' + (d.noComprar[b.name] ? "" : " checked") + "> " + etiqueta("buildings", b.name) + "</label>";
     }).join("") + "</div>";
-    cuales += '<label title="Mejoras de religión y del Ziggurat que se alcanzan en 30 min"><input type="checkbox" data-x="_religion"' + (d.noComprar._religion ? "" : " checked") + "> Religión (mejoras)</label>";
-    cuales += '<label title="Misiones y edificios del espacio que no consumen nada"><input type="checkbox" data-x="_espacio"' + (d.noComprar._espacio ? "" : " checked") + "> Espacio</label>";
+    if (conocido("religion")) cuales += '<label title="Mejoras de religión que se alcanzan en 30 min"><input type="checkbox" data-x="_religion"' + (d.noComprar._religion ? "" : " checked") + "> Religión (mejoras)</label>";
+    if (conocido("spaceMission")) cuales += '<label title="Misiones y edificios del espacio que no consumen nada"><input type="checkbox" data-x="_espacio"' + (d.noComprar._espacio ? "" : " checked") + "> Espacio</label>";
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
     h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
     h += det("bitacora", "Bitácora", "<div id='kgP_log' style='font-size:11px;color:#d1d1d6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
