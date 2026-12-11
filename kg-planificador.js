@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 bitacora nueva y letra grande"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 panel ordenado"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -3023,9 +3023,9 @@
     if (!pr || !pr.length) return "";
     return pr.map(function (x) {
       var hay = (R(x.name) || { value: 0 }).value, pct = Math.floor(100 * Math.max(0, Math.min(1, hay / x.val)));
-      return "<div style='display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:help' title=\"" + attr(num(hay) + " de " + num(x.val)) + "\"><span style='width:80px;overflow:hidden;text-overflow:ellipsis'>" + titulo(x.name) + "</span>" +
+      return "<div style='display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:help' title=\"" + attr(num(hay) + " de " + num(x.val)) + "\"><span style='flex:none;width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>" + titulo(x.name) + "</span>" +
         "<div class='grande' style='flex:1;margin:4px 0' role='progressbar' aria-label='" + attr(titulo(x.name)) + "' aria-valuemin='0' aria-valuemax='100' aria-valuenow='" + pct + "'><div style='width:" + pct + "%'></div></div>" +
-        "<span class='tenue' style='width:34px;text-align:right'>" + pct + " %</span></div>";
+        "<span class='tenue' style='flex:none;min-width:46px;white-space:nowrap;text-align:right'>" + pct + " %</span></div>";
     }).join("");
   }
   // el recurso que más tarda, descontando lo que ya entró desde que se calculó
@@ -3097,7 +3097,7 @@
     return "<div style='font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help' title=\"" + attr(tip || sinHtml(txt)) + "\"><b>" + nombre + ":</b> " + txt + "</div>";
   }
   function pintar() {
-    var h = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:16px">Planificador <span style="font-weight:normal;font-size:13px;color:#aeaeb2" title="Versión cargada: si no coincide con la última, recarga la página (F5) y vuelve a usar el marcador">v' + VERSION + '</span></b>' + botonesEsquina() + '<button data-a="x" aria-label="Cerrar el panel" style="' + est + '" title="Cerrar el panel (los automáticos se detienen)">✕</button></div>';
+    var h = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;min-width:0;font-size:16px">Planificador<span style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:normal;font-size:12.5px;color:#aeaeb2" title="Versión cargada: si no coincide con la última, recarga la página (F5) y vuelve a usar el marcador">v' + VERSION + '</span></b>' + botonesEsquina() + '<button data-a="x" aria-label="Cerrar el panel" style="' + est + '" title="Cerrar el panel (los automáticos se detienen)">✕</button></div>';
     if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
     if (d.vuelta && d.vuelta.texto) h += '<div class="card"><div style="display:flex;gap:6px;align-items:center"><b style="flex:1">' + d.vuelta.titulo + '</b><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div>' + (d.vuelta.avisos && d.vuelta.avisos.length ? '<div style="color:#ff6961;font-size:13.5px;margin-top:4px">⚠ ' + d.vuelta.avisos.length + (d.vuelta.avisos.length === 1 ? " aviso" : " avisos") + "<br>" + d.vuelta.avisos.map(attr).join("<br>") + "</div>" : "") + '<div style="white-space:pre-line;font-size:13.5px;margin-top:4px">' + attr(d.vuelta.texto) + "</div>" +
       (d.vuelta.detalle.length ? det("ausencia", "Todo, paso a paso (" + d.vuelta.detalle.length + ")", abiertos.ausencia ? "<div style='font-size:13px;color:#d1d1d6;max-height:220px;overflow:auto;overscroll-behavior:contain'>" + d.vuelta.detalle.map(attr).join("<br>") + "</div>" : "", false) : "") + "</div>";
@@ -3252,8 +3252,8 @@
     var ev = d.eventos, i = ev.length;
     while (i > 0 && ev[i - 1].t >= desde) i--;
     if (i === ev.length) return;
-    ev.splice(i, 0, { t: desde, x: "Te fuiste", k: "sep", n: 1, c: "sep" });
-    ev.push({ t: Date.now(), x: "Volviste (fuera " + fuera + "),", k: "sep", n: 1, c: "sep" });
+    ev.splice(i, 0, { t: desde, x: "Te fuiste a las", k: "sep", n: 1, c: "sep" });
+    ev.push({ t: Date.now(), x: "Volviste (fuera " + fuera + ") a las", k: "sep", n: 1, c: "sep" });
   }
   function volvio() {
     var ahora = Date.now();
@@ -3314,8 +3314,16 @@
   }
   // Todo es la cola: el plan es siempre el de su primera meta, calculado mirando las siguientes
   // (las ayudas buscan terminar la cola entera antes sin atrasar la primera). Conserva el cronómetro si la meta es la misma.
+  // saca de la cola lo que ya está comprado (por ella, o justo antes de recalcular) y lo anota: ninguna meta se pierde sin su línea
+  function quitarHechas() {
+    d.cola = d.cola.filter(function (c) {
+      if (!yaHecha(c)) return true;
+      anotar("✓ " + c.label + (c.solo ? " (la elegí yo)" : ""), "meta|" + c.type + "|" + c.name);
+      return false;
+    });
+  }
   async function calcularCola() {
-    d.cola = d.cola.filter(function (c) { return !yaHecha(c); });
+    quitarHechas();
     if (!d.cola.length) { if (d.plan && d.plan.deCola) { d.plan = null; d.ejecutando = false; } d.colaActiva = false; d.colaEst = null; d.colaTotal = null; return; }
     var c0 = d.cola[0], P0 = d.plan, guardado = {};
     var misma = P0 && P0.deCola && P0.type === c0.type && P0.name === c0.name;
@@ -3469,7 +3477,8 @@
       var cambioCola = false;
       if (a === "juntar") { await empezarJuntar(document.getElementById("kgP_rec").value); guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "colaAgregar") {
-        var v2 = document.getElementById("kgP_meta").value.split("|"), lab = etiqueta(v2[0], v2[1]);
+        var v2 = document.getElementById("kgP_meta").value.split("|"); if (!v2[1]) return; // lista vacía
+        var lab = etiqueta(v2[0], v2[1]);
         if (v2[0] !== "buildings" && d.cola.some(function (c) { return c.type === v2[0] && c.name === v2[1]; })) anotar(lab + " ya está en la cola");
         else {
           d.cola.push({ type: v2[0], name: v2[1], label: lab }); cambioCola = !juntando();
