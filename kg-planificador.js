@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 gold sin desperdicio"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 sin recursos perdidos"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2278,13 +2278,16 @@
       // Lo que se transforma no debe llegar al tope: si en ANTES_TOPE_SEG se llenaría, fabrica ya con el 5 % del material
       // (o con lo que entra en ese tiempo, si es más). Así nunca se desborda ni los Smelters trabajan para nada con el iron lleno.
       // coal → steel (con iron); iron → plate; oil → plastic (1000 oil c/u; kerosene si plastic no está desbloqueado)
-      [["coal", "steel"], ["wood", "beam"], ["minerals", "slab"], ["iron", "plate"], ["oil", delOil()]].forEach(function (x) {
+      [["coal", "steel"], ["wood", "beam"], ["minerals", "slab"], ["iron", "plate"], ["oil", delOil()], ["titanium", "alloy"]].forEach(function (x) {
         var r = R(x[0]), sube = (game.getResourcePerTick(x[0], true) || 0) * tps();
         if (!(r.maxValue > 0) || sube <= 0) return; // si va bajando no se pierde nada (p. ej. oil con Magnetos)
         if (r.value + sube * A.ANTES_TOPE_SEG < r.maxValue && !lleno(x[0], 0.98)) return;
         var rc = rec(x[1]), porVez = rc && rc.porVez[x[0]]; if (!porVez) return;
-        var usar = Math.max(r.value * A.FABRICAR_PCT, sube * A.ANTES_TOPE_SEG);
-        fabricar(x[1], Math.max(1, Math.floor(usar / porVez)), res);
+        var usar = Math.max(r.value * A.FABRICAR_PCT, sube * A.ANTES_TOPE_SEG), resX = res;
+        // si el plan reserva todo el tope de este recurso (p. ej. espera subirlo), igual se transforma lo que entra: en el tope lo que
+        // entra se pierde, y lo que se fabrica ahora se repone en segundos (2026-12-11, oil perdido esperando Oil Wells)
+        if (libre(x[0], res) < porVez) { resX = Object.assign({}, res); resX[x[0]] = 0; usar = Math.max(porVez, sube * A.ANTES_TOPE_SEG); }
+        fabricar(x[1], Math.max(1, Math.floor(usar / porVez)), resX);
       });
     }
     if (d.on.fe) fe(resO);
