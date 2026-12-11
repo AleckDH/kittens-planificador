@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 bitacora y sin tirones"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 estado y datos"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -67,7 +67,7 @@
   var ultimaAccion = Date.now(), segAccion = 0, totAccion = Object.assign({}, d.tot), totAccionT = 0; // la última vez que ella tocó mouse o teclado
   function guardar() {
     try {
-      localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 150), eventos: d.eventos.slice(-300), tot: d.tot, totDesde: d.totDesde,
+      localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 150), eventos: d.eventos.slice(-500), tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
         ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, apagadosScript: d.apagadosScript || {}, esquina: d.esquina }));
@@ -2687,7 +2687,8 @@
     sumar("tratos", n); if (z.race.name === "zebras") sumar("titanium", R("titanium").value - (antes.titanium || 0));
     var txt = gano.map(function (x) { return "+" + num(x.v) + " " + titulo(x.r); }).join(", ") || "nada (mala suerte)";
     estado("comerció " + n + " veces con " + z.titulo + " por " + mejor.que.map(titulo).join(", ") + " (" + hora() + ")");
-    anotar("Gold: " + n + " tratos con " + z.titulo + (mejor.v ? " (al plan le falta " + mejor.que.map(titulo).join(", ") + ")" : mejor.rent ? " (rentable: recibe " + mejor.rent.ratio.toFixed(1) + " veces lo que paga)" : "") + " → " + txt);
+    anotar("Gold: " + n + " tratos con " + z.titulo + (mejor.v ? " (al plan le falta " + mejor.que.map(titulo).join(", ") + ")" : mejor.rent ? " (rentable: recibe " + mejor.rent.ratio.toFixed(1) + " veces lo que paga)" : "") + " → " + txt,
+      null, null, { raza: z.titulo, n: n, gana: gano.reduce(function (o, x) { o[x.r] = x.v; return o; }, {}) });
   }
 
   // ---------- compras de oportunidad: mejoras del workshop e investigaciones con lo que sobra ----------
@@ -2912,6 +2913,11 @@
     return "Hace " + tiempo(hace).replace("ya", "un momento") + ": " + (partes.join(" · ") || "todavía nada") +
       " <button data-a='resumen0' style='" + est + ";font-size:11px'>Reiniciar</button>";
   }
+  var datosCache = null; // los datos miden el festival y los precios de las casas: se rehacen cada 30 s, no en cada redibujo
+  function datosPanel() {
+    if (!datosCache || Date.now() - datosCache.t > 30000) datosCache = { t: Date.now(), html: infoDatos() };
+    return datosCache.html;
+  }
   function infoDatos() {
     var h = [], L = game.village.leader;
     if (L && L.trait && L.trait.name !== "none") {
@@ -2922,6 +2928,7 @@
         else txt += ": +" + Math.round(game.village.getEffectLeader(tn, 0) * 100) + " %";
       } catch (e) { callado(e); }
       if (game.village.getLeaderBonus) txt += " · produce ×" + game.village.getLeaderBonus(L.rank || 0).toFixed(2) + " en su oficio";
+      if (d.on.lider && d.liderEstado && d.liderEstado.indexOf("; ") > 0) txt += " · " + d.liderEstado.split("; ")[1];
       h.push("Líder: " + txt);
     }
     try {
@@ -2940,11 +2947,6 @@
         h.push("Festival: " + (game.calendar.festivalDays > 0 ? "en curso, quedan " + game.calendar.festivalDays + " días. " : "") +
           (top.length ? "sube " + top.map(function (r) { return titulo(r) + " +" + Math.round(ef[r] * 100) + " %"; }).join(", ") : "no sube nada medible"));
       }
-    } catch (e) { callado(e); }
-    try {
-      var go = R("gold"), gs = (game.getResourcePerTick("gold", true) || 0) * tps();
-      h.push("Gold: " + num(go.value) + " / " + num(go.maxValue) + ", " + (gs >= 0 ? "+" : "") + gs.toFixed(2) + "/s" +
-        (gs > 0 && go.value < go.maxValue ? " → lleno en " + tiempo((go.maxValue - go.value) / gs) : ""));
     } catch (e) { callado(e); }
     if (d.historial.length) {
       var fh = factorHistorial();
@@ -3107,12 +3109,13 @@
     var ests = [], apag = Object.keys(d.apagadosMano || {});
     if (apag.length) ests.push(linea("Apagados por ti", apag.map(function (n) { return etiqueta("buildings", n); }).join(", "), "No los vuelvo a encender. Si los enciendes tú, vuelvo a mantenerlos."));
     if (d.on.recolectar && d.recolectarEstado) ests.push(linea("Recolectar", d.recolectarEstado, "Pulsa \"Gather catnip\" " + A.RECOLECTAR_POR_SEG + " veces por segundo. El +X/s del juego no cuenta los clics."));
-    if (d.on.lider && d.liderEstado) ests.push(linea("Líder", d.liderEstado));
+    var lid = game.village.leader; // con rasgo, el líder ya sale en los datos de abajo
+    if (d.on.lider && d.liderEstado && !(lid && lid.trait && lid.trait.name !== "none")) ests.push(linea("Líder", d.liderEstado));
     if (d.on.manuscript && d.culturaEstado) ests.push(linea("Culture", d.culturaEstado));
     if (infoUnicornio) ests.push(linea("Unicorns", infoUnicornio.split(" · ")[0], infoUnicornio.replace(/ · /g, "\n")));
     var apr = Object.keys(d.corr).filter(function (r) { return Math.abs(d.corr[r] - 1) >= 0.03; });
     if (d.on.aprender && apr.length) ests.push(linea("Aprendido", apr.map(function (r) { return titulo(r) + " ×" + d.corr[r].toFixed(2); }).join(", "), "Producción real ÷ calculada: las estimaciones ya lo cuentan"));
-    if (ests.length) h += det("estado", "Estado", ests.join(""), true);
+    h += det("estado", "Estado y datos", abiertos.estado !== false ? ests.join("") + "<div style='font-size:11.5px'>" + datosPanel() + "</div>" : "", true);
     var chk = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + FUN.filter(function (f) { return funVisible(f[0]); }).map(function (f) {
       return '<label style="cursor:help" title="' + attr(f[2]) + '"><input type="checkbox" data-k="' + f[0] + '"' + (d.on[f[0]] ? " checked" : "") + "> " + f[1] + "</label>";
     }).join("") + "</div>";
@@ -3123,7 +3126,6 @@
     if (conocido("religion")) cuales += '<label title="Mejoras de religión que se alcanzan en 30 min"><input type="checkbox" data-x="_religion"' + (d.noComprar._religion ? "" : " checked") + "> Religión (mejoras)</label>";
     if (conocido("spaceMission")) cuales += '<label title="Misiones y edificios del espacio que no consumen nada"><input type="checkbox" data-x="_espacio"' + (d.noComprar._espacio ? "" : " checked") + "> Espacio</label>";
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
-    h += det("datos", "Datos", abiertos.datos ? "<div style='font-size:11.5px'>" + infoDatos() + "</div>" : "", false); // se arma solo si está abierto (mide el festival y los precios de las casas)
     h += det("bitacora", "Bitácora", (d.ultimaVuelta && !d.vuelta ? "<button data-a='vueltaVer' style='margin-bottom:4px'>Ver mi última ausencia</button>" : "") + "<div id='kgP_log' style='font-size:11px;color:#d1d1d6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
     h = h.slice(0, secciones) + '<div class="card lista">' + h.slice(secciones) + "</div>";
     if (h === ultimoHtml) return; // nada cambió: no se redibuja (el tooltip abierto no parpadea)
@@ -3152,7 +3154,7 @@
   caja.addEventListener("toggle", function (e) {
     var k = e.target.getAttribute && e.target.getAttribute("data-det"); if (!k) return;
     var antes = abiertos[k]; abiertos[k] = e.target.open;
-    if ((k === "datos" || k === "ausencia") && e.target.open && !antes) setTimeout(pintar, 0); // se arman recién al abrirlos
+    if (((k === "estado" && antes === false) || (k === "ausencia" && !antes)) && e.target.open) setTimeout(pintar, 0); // se arman recién al abrirlos
   }, true);
   var ultimoHtml = "";
   // al volver después de AUSENCIA_SEG sin mouse ni teclado: qué se hizo (se cierra con la ✕; se reabre desde la bitácora).
@@ -3182,6 +3184,7 @@
       var t = textoGanado(razas[n].gana);
       l.push(razas[n].n + " tratos con " + n + (t ? ": " + t : ""));
     });
+    grupo("Festivales", /^Festival: (?!ya |uno )/, function (t) { return t.replace(/^Festival: /, ""); });
     grupo("Líder y edificios", /^(Líder nuevo|Ascendí|Apagué|Apagaste|Encendí|Encendiste|Exploradores|Unicornios: sacrifiqué|Fabriqué barcos)/);
     grupo("Avisos", /^(⚠|Error|No pude|Faltan|Cola: error|Edificios: error)/);
     if (cazas > 0) l.push("Cazas: " + cazas);
