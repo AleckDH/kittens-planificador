@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 barras plegables"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 aviso de gold parado"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2245,7 +2245,10 @@
       Object.keys(d.ritmoTratos).forEach(function (q) { d.cuentaTratos[q] = Math.min(d.ritmoTratos[q] * 3600, (d.cuentaTratos[q] || 0) + d.ritmoTratos[q]); });
     }
     if (d.on.lider) ascenderLider(res); // antes que los tratos: el gold primero va al líder
+    var gl = R("gold"); // cuánto lleva el gold en el tope: si no se gasta, el panel dice por qué
+    if (gl.maxValue && gl.value >= gl.maxValue * 0.995) { if (!d.oroLlenoDesde) d.oroLlenoDesde = Date.now(); } else d.oroLlenoDesde = 0;
     if (d.on.bsp && !pasoTrato) oroATitanio(res); // antes de cazar, para que quede catpower
+    else if (pasoTrato) d.oroEstado = "el paso actual del plan es un trato y los tratos sueltos esperan a que termine";
     if (d.on.explorar && segundos % 10 === 3) explorar(res); // antes de cazar
     if (d.on.equipo && segundos % 10 === 6) { ascenderOtro(res); elegirLider().catch(function (e) { console.error("[Planificador líder]", e); }); }
     if (segundos % 120 === 40) revisarApagar().catch(function (e) { console.error("[Planificador apagar]", e); });
@@ -3054,6 +3057,7 @@
       "<button data-a='barras' style='" + est + ";min-width:28px;padding:0' title='" + (d.barrasChicas ? "Mostrar las barras de progreso" : "Ocultar las barras: queda solo el tiempo restante") + "' aria-label='" + (d.barrasChicas ? "Mostrar las barras de progreso" : "Ocultar las barras de progreso") + "' aria-expanded='" + (d.barrasChicas ? "false" : "true") + "'>" + (d.barrasChicas ? "▸" : "▾") + "</button></div></div>" + (d.barrasChicas ? "" : barrasMeta(P) + masLento(P));
     // avisos: una línea cada uno, el texto completo al pasar el mouse
     if (d.atasco && d.ejecutando) h += avisoCorto(d.atasco, "#ff6961");
+    if (d.ejecutando && d.oroLlenoDesde && Date.now() - d.oroLlenoDesde > 180000 && d.oroEstado) h += "<div style='margin-top:4px;font-size:13.5px;color:#ffd60a'>⚠ El gold lleva " + tiempo((Date.now() - d.oroLlenoDesde) / 1000) + " al tope sin gastarse: " + attr(d.oroEstado) + "</div>";
     (P.avisos || []).forEach(function (a) {
       if (a.indexOf(" apagados, y producen ") < 0) { h += avisoCorto(a, "#ffd60a"); return; }
       var k = a.replace(/[0-9]+ /, "");
