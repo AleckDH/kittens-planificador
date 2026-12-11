@@ -43,12 +43,12 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 panel ordenado"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 metas en paralelo"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.eventos = g.eventos; d.ausencias = g.ausencias; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.eventos = g.eventos; d.ausencias = g.ausencias; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.cola = g.cola || []; d.fondo = g.fondo || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, apagar: true, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
@@ -57,6 +57,7 @@
   d.ausencias = d.ausencias || []; // los resúmenes de las últimas 3 ausencias
   d.corr = d.corr || {}; // aprendido: producción real ÷ calculada, por recurso
   d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
+  d.fondo = d.fondo || [];      // metas en paralelo: se compran solas con lo que sobra [{type, name, label}]
   d.cola = d.cola || [];        // cola: varias metas, una tras otra [{type, name, label}]
   d.historial = d.historial || []; // metas cumplidas: tiempo estimado y real
   d.tot = d.tot || {};          // resumen: totales desde que pegaste el script
@@ -69,7 +70,7 @@
   function guardar() {
     try {
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 150), eventos: d.eventos.slice(-1000), ausencias: d.ausencias, tot: d.tot, totDesde: d.totDesde,
-        cola: d.cola, colaActiva: !!d.colaActiva,
+        cola: d.cola, fondo: d.fondo, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
         ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, apagadosScript: d.apagadosScript || {}, esquina: d.esquina }));
     } catch (e) { callado(e); }
@@ -2264,7 +2265,9 @@
     // si toca festival, la culture se junta para él (los manuscripts esperan)
     if (segundos % 10 === 0) { fursHist.push(R("furs").value); if (fursHist.length > 31) fursHist.shift(); }
     if (d.on.manuscript && lleno("culture", A.CULTURA_PCT) && !fest) gastarCultura(resF);
-    if (d.on.oportunidad && segundos % 10 === 0) oportunidad(res);
+    if (d.fondo.length && segundos % 5 === 1) metaFondo(res);
+    var resO = d.fondo.length ? reservaFondo(res) : res;
+    if (d.on.oportunidad && segundos % 10 === 0) oportunidad(resO);
     if (d.on.escasos && segundos % 10 === 3) encenderConsumidores();
     if (d.on.bsp && segundos % A.STEEL_CADA_SEG === 0) fabricar("steel", Infinity, res);
     if (d.plan && d.plan.deCola && d.ejecutando && !d.pausa && segundos % 5 === 2) prefabricarCola(res);
@@ -2281,7 +2284,7 @@
         fabricar(x[1], Math.max(1, Math.floor(usar / porVez)), res);
       });
     }
-    if (d.on.fe) fe(res);
+    if (d.on.fe) fe(resO);
     if (d.on.unicornios && segundos - ultimoUnicornio >= 15) { ultimoUnicornio = segundos; unicornios(res); }
   }
   // asegura cierta cantidad de parchment, fabricándolo con furs si hace falta (res incluye la reserva de furs)
@@ -2732,6 +2735,38 @@
     for (var j = 0; j < techs.length; j++) if (probar("tech", techs[j], resT)) return;
   }
 
+  // ---------- metas en paralelo (de fondo): se compran solas con lo que no pide el plan ni la cola ----------
+  // No toman gatitos ni atrasan la meta actual: solo gastan lo que sobra. Lo que piden queda reservado para que
+  // oportunidad, fe y demás no se lo gasten.
+  function reservaFondo(res) {
+    var o = Object.assign({}, res);
+    d.fondo.forEach(function (f) { precios(f.type, f.name).forEach(function (x) { o[x.name] = (o[x.name] || 0) + x.val; }); });
+    Object.keys(o).forEach(function (n) { var r = R(n); if (r && r.maxValue > 0) o[n] = Math.min(o[n], r.maxValue); });
+    return o;
+  }
+  function metaFondo(res) {
+    for (var i = 0; i < d.fondo.length; i++) {
+      var f = d.fondo[i];
+      if (yaHecha(f)) { d.fondo.splice(i, 1); anotar("✓ " + f.label + " (en paralelo)", "meta|" + f.type + "|" + f.name); guardar(); return; }
+      var pr = precios(f.type, f.name);
+      if (!pr.length || !pr.every(function (x) { return libre(x.name, res) >= x.val; })) continue;
+      if (comprar(f.type, f.name)) {
+        d.fondo.splice(i, 1); d.reestimar = true; anotar("✓ " + f.label + " (en paralelo, con lo que sobraba)", "meta|" + f.type + "|" + f.name); guardar(); return;
+      }
+    }
+  }
+  function htmlFondo() {
+    if (!d.fondo.length) return "";
+    var res = reservas(), h = d.fondo.map(function (f, i) {
+      var pr = precios(f.type, f.name), faltan = pr.filter(function (x) { return R(x.name).value < x.val; }), libres = pr.filter(function (x) { return libre(x.name, res) < x.val && R(x.name).value >= x.val; });
+      var txt = !pr.length ? "" : !faltan.length && !libres.length ? "se compra ya" : faltan.length ? "le falta: " + faltan.slice(0, 3).map(function (x) { return titulo(x.name) + " " + num(R(x.name).value) + "/" + num(x.val); }).join(", ")
+        : "lo tienes, pero lo usa la meta actual: " + libres.slice(0, 2).map(function (x) { return titulo(x.name); }).join(", ");
+      return "<div style='display:flex;gap:6px;align-items:center'><span style='flex:1'>" + f.label + " <span style='color:#aeaeb2;font-size:13.5px'>" + txt + "</span></span>" +
+        "<button data-a='fondoQuitar' data-i='" + i + "' style='" + est + ";min-width:24px;padding:0' title='Quitar de las metas en paralelo' aria-label='Quitar de las metas en paralelo'>✕</button></div>";
+    }).join("");
+    return det("fondo", "En paralelo (" + d.fondo.length + ") <span style='font-weight:normal'>· con lo que sobra</span>", h, true, "", "Se compran solas en cuanto alcanzan, con lo que no necesita la meta actual ni la cola. No usan gatitos ni atrasan nada.");
+  }
+
   // ---------- fe ----------
   function fe(res) {
     var f = R("faith"); if (!f.maxValue || f.value < f.maxValue * 0.98) return;
@@ -3103,10 +3138,11 @@
       (d.vuelta.detalle.length ? det("ausencia", "Todo, paso a paso (" + d.vuelta.detalle.length + ")", abiertos.ausencia ? "<div style='font-size:13px;color:#d1d1d6;max-height:220px;overflow:auto;overscroll-behavior:contain'>" + d.vuelta.detalle.map(attr).join("<br>") + "</div>" : "", false) : "") + "</div>";
     h += '<div class="card" id="kgP_plan">' + vista + "</div>";
     var agregar = '<div class="tenue">Comprar una meta</div><div style="display:flex;gap:6px;flex-wrap:wrap"><select aria-label="Meta para comprar" id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
-      '<button data-a="colaAgregar" style="' + est + ';background:#0066cc" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
+      '<button data-a="colaAgregar" style="' + est + ';background:#0066cc" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button>' +
+      '<button data-a="fondoAgregar" style="' + est + '" title="La deja en paralelo: se compra sola en cuanto alcanza con lo que sobra, sin atrasar la meta actual ni usar gatitos">En paralelo</button></div>' +
       '<div class="tenue" style="margin-top:6px">Juntar un recurso o gatitos</div><div style="display:flex;gap:6px;margin:0 0 2px;flex-wrap:wrap"><select aria-label="Qué juntar" id="kgP_rec" style="' + est + ';max-width:240px">' + opcionesRecurso() + "</select>" +
       '<button data-a="juntar" style="' + est + '" title="Gatitos: compra casas para tener más. Recursos: no compra nada, junta este recurso hasta el tope (sin tope, de a tandas) con los gatitos, fabricando o comerciando, hasta que presiones Detener. La cola queda guardada.">Juntar</button></div>';
-    h += '<div class="card">' + agregar + htmlCola() + "</div>";
+    h += '<div class="card">' + agregar + htmlCola() + htmlFondo() + "</div>";
     var secciones = h.length;
     // estado de los automáticos: una línea cada uno (el detalle, al pasar el mouse)
     var ests = [], apag = Object.keys(d.apagadosMano || {});
@@ -3489,6 +3525,13 @@
           }
         }
       }
+      if (a === "fondoAgregar") {
+        var v3 = document.getElementById("kgP_meta").value.split("|"); if (!v3[1] || v3[0] === "juntar") return;
+        if (d.fondo.some(function (f) { return f.type === v3[0] && f.name === v3[1]; })) anotar(etiqueta(v3[0], v3[1]) + " ya está en paralelo");
+        else { d.fondo.push({ type: v3[0], name: v3[1], label: etiqueta(v3[0], v3[1]) }); anotar("En paralelo: agregué " + etiqueta(v3[0], v3[1])); }
+        guardar(); pintar(); return;
+      }
+      if (a === "fondoQuitar") { d.fondo.splice(i, 1); guardar(); pintar(); return; }
       if (a === "colaQuitar") { d.cola.splice(i, 1); cambioCola = true; }
       if (a === "colaSubir" && i > 0) { var x = d.cola.splice(i, 1)[0]; d.cola.splice(i - 1, 0, x); cambioCola = true; }
       if (a === "colaVaciar") { if (d.plan && d.plan.deCola) d.plan = null; detener(); d.cola = []; d.colaEst = null; d.colaTotal = null; }
