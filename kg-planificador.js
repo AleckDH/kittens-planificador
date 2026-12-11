@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 aviso de gold parado"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 gold sin desperdicio"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2247,8 +2247,7 @@
     if (d.on.lider) ascenderLider(res); // antes que los tratos: el gold primero va al líder
     var gl = R("gold"); // cuánto lleva el gold en el tope: si no se gasta, el panel dice por qué
     if (gl.maxValue && gl.value >= gl.maxValue * 0.995) { if (!d.oroLlenoDesde) d.oroLlenoDesde = Date.now(); } else d.oroLlenoDesde = 0;
-    if (d.on.bsp && !pasoTrato) oroATitanio(res); // antes de cazar, para que quede catpower
-    else if (pasoTrato) d.oroEstado = "el paso actual del plan es un trato y los tratos sueltos esperan a que termine";
+    if (d.on.bsp) oroATitanio(res, pasoTrato ? d.plan.pasos[0].name : null); // antes de cazar, para que quede catpower. Con un paso de tratos en marcha, solo con otras razas y con el gold al tope
     if (d.on.explorar && segundos % 10 === 3) explorar(res); // antes de cazar
     if (d.on.equipo && segundos % 10 === 6) { ascenderOtro(res); elegirLider().catch(function (e) { console.error("[Planificador líder]", e); }); }
     if (segundos % 120 === 40) revisarApagar().catch(function (e) { console.error("[Planificador apagar]", e); });
@@ -2628,38 +2627,43 @@
   }
 
   // ---------- gold lleno (parte de "Refinar al tope"): se cambia por lo que le falta al plan (o por titanium si no falta nada) ----------
-  function oroATitanio(res) {
+  function oroATitanio(res, excluir) {
     var g = R("gold"), ti = R("titanium");
     var estado = function (txt) { d.oroEstado = txt; };
     var pct = g.maxValue ? g.value / g.maxValue : 0; // primero el gold: casi siempre corta acá, sin calcular los tratos cada segundo
     var porSeg = Math.max(0, game.getResourcePerTick("gold", true) || 0) * tps();
     if (!g.maxValue || (pct < A.ORO_LLENO_PCT && g.value + porSeg * A.ANTES_TOPE_SEG < g.maxValue)) return estado("esperando que el gold llegue al tope");
-    var opciones = tratosRazas();
-    if (!opciones.length) return estado("todavía no puedes comerciar");
-    // con quién: la raza cuyo trato cubre más de lo que falta, sin pagar con algo que también falta
-    var falta = faltaPlanAhora(), resT = Object.assign({}, res), cb = colchonesBase(), mejor = null;
+    var opciones = tratosRazas().filter(function (o) { return o.race.name !== excluir; }); // la raza del paso en marcha la trata el paso
+    if (!opciones.length) return estado(excluir ? "el paso actual del plan es un trato con " + excluir + " y no hay otra raza con la que comerciar" : "todavía no puedes comerciar");
+    // con quién: primero las razas cuyo trato cubre lo que falta, después los tratos rentables y al final las Zebras por titanium.
+    // Si el mejor no se puede hacer (faltan slabs, catpower…), prueba el siguiente: el gold al tope no se desperdicia (2026-12-11).
+    var falta = faltaPlanAhora(), resT = Object.assign({}, res), cb = colchonesBase(), porPlan = [], rentables = [], cands = [], vistos = {};
     Object.keys(cb).forEach(function (q) { resT[q] = Math.max(resT[q] || 0, cb[q]); }); // nunca paga con los insumos de los Smelters
     opciones.forEach(function (o) {
       if (falta[o.compra] > 0) return;
       var v = 0, que = [];
       Object.keys(o.da).forEach(function (r) { if (falta[r] > 0 && o.da[r] > 0) { v += Math.min(1, o.da[r] / falta[r]); que.push(r); } });
-      if (v > 0 && (!mejor || v > mejor.v)) mejor = { o: o, v: v, que: que };
+      if (v > 0) porPlan.push({ o: o, v: v, que: que });
+      var rt = rentabilidad(o); // lo que recibe vale más que lo que paga
+      if (rt && rt.ratio >= 1 && rt.nCabe >= 1) rentables.push({ o: o, rent: rt, que: Object.keys(o.da).filter(function (r) { return o.da[r] > 0 && (!R(r).maxValue || R(r).value < R(r).maxValue); }) });
     });
-    if (!mejor) { // si al plan no le falta nada que vendan: el trato más rentable (lo que recibe vale más que lo que paga)
-      var mr = null;
-      opciones.forEach(function (o) {
-        if (falta[o.compra] > 0) return;
-        var rt = rentabilidad(o); if (!rt || rt.ratio < 1 || rt.nCabe < 1) return;
-        if (!mr || rt.ratio > mr.ratio) mr = { o: o, ratio: rt.ratio, nCabe: rt.nCabe };
-      });
-      if (mr) mejor = { o: mr.o, rent: mr, que: Object.keys(mr.o.da).filter(function (r) { return mr.o.da[r] > 0 && (!R(r).maxValue || R(r).value < R(r).maxValue); }) };
-    }
-    if (!mejor) {
-      var oz = opciones.filter(function (o) { return o.race.name === "zebras"; })[0];
+    porPlan.sort(function (x, y) { return y.v - x.v; }); rentables.sort(function (x, y) { return y.rent.ratio - x.rent.ratio; });
+    var oz = opciones.filter(function (o) { return o.race.name === "zebras"; })[0];
+    porPlan.concat(rentables, oz && !(ti.maxValue && ti.value >= ti.maxValue * 0.98) ? [{ o: oz, que: ["titanium"] }] : []).forEach(function (c) {
+      if (!vistos[c.o.race.name]) { vistos[c.o.race.name] = true; cands.push(c); }
+    });
+    if (!cands.length) {
       if (!oz) return estado("al plan no le falta nada que vendan las razas, ningún trato es rentable y todavía no puedes comerciar con las Zebras");
-      if (ti.maxValue && ti.value >= ti.maxValue * 0.98) return estado("al plan no le falta nada, ningún trato es rentable y el titanium está lleno");
-      mejor = { o: oz, que: ["titanium"] };
+      return estado("al plan no le falta nada, ningún trato es rentable y el titanium está lleno");
     }
+    var primera = null;
+    for (var ic = 0; ic < cands.length; ic++) {
+      var rz = probarTrato(cands[ic]);
+      if (rz === null) return; // comerció
+      if (!primera) primera = rz;
+    }
+    return estado(primera);
+    function probarTrato(mejor) {
     var z = mejor.o;
     var n = Math.floor((g.value - (res.gold || 0)) / z.gold);
     if (mejor.v) { // no más tratos de los que hacen falta
@@ -2667,12 +2671,12 @@
       n = Math.min(n, nec);
     }
     if (mejor.rent) n = Math.min(n, mejor.rent.nCabe); // no comerciar más de lo que cabe (Kitten Scientists)
-    if (n < 1) return estado("el plan necesita ese gold");
+    if (n < 1) return ("el plan necesita ese gold");
     // catpower: cada trato pide z.catpower (los Mints también lo consumen)
-    var nCat = Math.floor(libre("manpower", res) / z.catpower); // para comerciar no hace falta la reserva de caza (sí la de los Mints)
+    var nCat = Math.floor((R("manpower").value - Math.min(res.manpower || 0, (R("manpower").maxValue || Infinity) * 0.25)) / z.catpower); // con el gold al tope los Mints no sirven: su reserva de catpower (a veces mayor que el tope) no frena los tratos // para comerciar no hace falta la reserva de caza (sí la de los Mints)
     if (nCat < 1) {
       var mint = game.bld.get("mint"), cons = consumoPorSeg("manpower");
-      return estado("falta catpower: hay " + num(R("manpower").value) + ", cada trato pide " + z.catpower + (res.manpower ? " y se guardan " + num(res.manpower) + " para los Mints" : "") +
+      return ("falta catpower: hay " + num(R("manpower").value) + ", cada trato pide " + z.catpower + (res.manpower ? " y se guardan " + num(res.manpower) + " para los Mints" : "") +
         (mint && mint.on ? " (tus " + mint.on + " Mints consumen " + num(cons) + "/s)" : "") + ". Hacen falta hunters.");
     }
     n = Math.min(n, nCat, game.diplomacy.getMaxTradeAmt(z.race) || n);
@@ -2690,15 +2694,17 @@
       Object.keys(antes).forEach(function (q) { if (d.cuentaTratos && d.cuentaTratos[q]) d.cuentaTratos[q] = Math.max(0, d.cuentaTratos[q] - (antes[q] - R(q).value)); });
     }
     var nSlab = Math.floor(libre(z.compra, resT) / z.compraVal);
-    if (nSlab < 1) return estado("para comerciar con " + z.titulo + " faltan " + titulo(z.compra) + " (" + num(z.compraVal) + " por trato; lo que hay lo necesita el plan o la reserva de los Smelters)");
+    if (nSlab < 1) return ("para comerciar con " + z.titulo + " faltan " + titulo(z.compra) + " (" + num(z.compraVal) + " por trato; lo que hay lo necesita el plan o la reserva de los Smelters)");
     n = Math.min(n, nSlab);
-    if (n < 1) return estado("el plan necesita ese gold");
+    if (n < 1) return ("el plan necesita ese gold");
     var antes = {}; Object.keys(z.da).forEach(function (r) { antes[r] = R(r).value; });
     game.diplomacy.tradeMultiple(z.race, n); actividad++;
     var gano = Object.keys(antes).map(function (r) { return { r: r, v: R(r).value - antes[r] }; }).filter(function (x) { return x.v > 0; });
     sumar("tratos", n); if (z.race.name === "zebras") sumar("titanium", R("titanium").value - (antes.titanium || 0));
     estado("comerció " + n + " veces con " + z.titulo + " por " + mejor.que.map(titulo).join(", ") + " (" + hora() + ")");
     anotarTrato(z.titulo, n, gano.reduce(function (o, x) { o[x.r] = x.v; return o; }, {}));
+      return null;
+    }
   }
 
   // ---------- compras de oportunidad: mejoras del workshop e investigaciones con lo que sobra ----------
