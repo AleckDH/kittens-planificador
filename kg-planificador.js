@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 consejo de religion"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 datos cortos y religion al instante"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2266,7 +2266,7 @@
     if (segundos % 10 === 0) { fursHist.push(R("furs").value); if (fursHist.length > 31) fursHist.shift(); }
     if (d.on.manuscript && lleno("culture", A.CULTURA_PCT) && !fest) gastarCultura(resF);
     if (d.fondo.length && segundos % 5 === 1) metaFondo(res);
-    if (segundos % 10 === 4 && (!d.consejoRel || Date.now() - d.consejoRel.t > CONSEJO_REL_SEG * 1000)) refrescarConsejoRel();
+    if (segundos % 2 === 0 && (!d.consejoRel || Date.now() - d.consejoRel.t > CONSEJO_REL_SEG * 1000 || d.consejoRel.tier !== game.religion.transcendenceTier || d.consejoRel.ratio !== game.religion.faithRatio)) refrescarConsejoRel(); // también al instante si hiciste Transcend o Adore
     var resO = d.fondo.length ? reservaFondo(res) : res;
     if (d.on.oportunidad && segundos % 10 === 0) oportunidad(resO);
     if (d.on.escasos && segundos % 10 === 3) encenderConsumidores();
@@ -2817,7 +2817,7 @@
   function refrescarConsejoRel() {
     var antes = d.consejoRel && d.consejoRel.firma, c;
     try { c = consejoReligion(); } catch (e) { callado(e); c = null; }
-    d.consejoRel = c ? Object.assign(c, { t: Date.now() }) : { t: Date.now(), lineas: [], firma: "" };
+    d.consejoRel = Object.assign(c || { lineas: [], firma: "" }, { t: Date.now(), tier: game.religion.transcendenceTier, ratio: game.religion.faithRatio });
     if (c && antes !== undefined && antes !== c.firma) anotar("Religión: " + sinHtml(c.lineas[0]).slice(0, 160));
   }
 
@@ -3019,8 +3019,6 @@
         else if (tn === "wise") txt += ": fe al " + Math.round(game.village.getEffectLeader(tn, [{ name: "faith", val: 10000 }])[0].val / 100) + " % del precio";
         else txt += ": +" + Math.round(game.village.getEffectLeader(tn, 0) * 100) + " %";
       } catch (e) { callado(e); }
-      if (game.village.getLeaderBonus) txt += " · produce ×" + game.village.getLeaderBonus(L.rank || 0).toFixed(2) + " en su oficio";
-      if (d.on.lider && d.liderEstado && d.liderEstado.indexOf("; ") > 0) txt += " · " + d.liderEstado.split("; ")[1];
       h.push("Líder: " + txt);
     }
     try {
@@ -3031,22 +3029,8 @@
       }).join(" · "));
     } catch (e) { callado(e); }
     var z = zebras();
-    if (z) h.push("Zebras: éxito " + Math.round(z.exito * 100) + " % · titanium " + Math.round(z.prob * 100) + " % de las veces, " + num(z.porTi) + " cada vez (~" + num(z.ti) + " por trato)");
-    var cz = caza(); h.push("Caza: " + Math.round(cz.furs) + " furs y " + Math.round(cz.ivory) + " ivory por caza en promedio (bono " + cz.bono.toFixed(1) + ")");
-    try {
-      if (game.science.get("drama").researched) {
-        var ef = efectoFestival(), top = Object.keys(ef).sort(function (a, b) { return ef[b] - ef[a]; }).slice(0, 4);
-        h.push("Festival: " + (game.calendar.festivalDays > 0 ? "en curso, quedan " + game.calendar.festivalDays + " días. " : "") +
-          (top.length ? "sube " + top.map(function (r) { return titulo(r) + " +" + Math.round(ef[r] * 100) + " %"; }).join(", ") : "no sube nada medible"));
-      }
-    } catch (e) { callado(e); }
-    if (d.historial.length) {
-      var fh = factorHistorial();
-      h.push("Estimado vs real" + (fh ? " (últimas " + fh.n + " metas: tardaron " + (fh.f >= 1 ? Math.round((fh.f - 1) * 100) + " % más" : Math.round((1 - fh.f) * 100) + " % menos") + " de lo estimado)" : "") + ": " +
-        d.historial.slice(0, 3).map(function (x) { return x.label + " " + tiempo(x.est) + " → " + tiempo(x.real); }).join(" · "));
-    }
-    if (d.consejoRel && d.consejoRel.lineas.length) h.push("<b>Religión</b> (calculado hace " + tiempo(Math.max(60, (Date.now() - d.consejoRel.t) / 1000)) + ", se actualiza cada 10 min):<br>" + d.consejoRel.lineas.join("<br>"));
-    h.push("Velocidad del juego: " + tps().toFixed(1) + " ticks/s");
+    if (z) h.push("Zebras: éxito " + Math.round(z.exito * 100) + " %, ~" + num(z.ti) + " titanium por trato");
+    if (d.consejoRel && d.consejoRel.lineas.length) h.push("<b>Religión</b> (cada 10 min):<br>" + d.consejoRel.lineas.join("<br>"));
     return h.join("<br>");
   }
   function pintarPlan() {
