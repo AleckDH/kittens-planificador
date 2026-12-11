@@ -43,12 +43,12 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 datos cortos y religion al instante"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 barras plegables"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.eventos = g.eventos; d.ausencias = g.ausencias; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.cola = g.cola || []; d.fondo = g.fondo || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.eventos = g.eventos; d.ausencias = g.ausencias; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.barrasChicas = !!g.barrasChicas; d.cola = g.cola || []; d.fondo = g.fondo || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, apagar: true, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
@@ -72,7 +72,7 @@
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 150), eventos: d.eventos.slice(-1000), ausencias: d.ausencias, tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, fondo: d.fondo, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
-        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, apagadosScript: d.apagadosScript || {}, esquina: d.esquina }));
+        ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, apagadosScript: d.apagadosScript || {}, esquina: d.esquina, barrasChicas: !!d.barrasChicas }));
     } catch (e) { callado(e); }
   }
   // deja respirar al juego. Con MessageChannel y no setTimeout: en una pestaña en segundo plano el navegador
@@ -3050,7 +3050,8 @@
       P.deCola && d.cola.length > 1 ? "Meta 1 de " + d.cola.length + " de la cola" + (P.nSig ? "; el plan mira también las " + P.nSig + " siguientes" : "") : "",
       mantActivo2(P) ? "Manteniendo andando: " + nombresConv(P.M) : "", sinAy, sinHtml(textoCorregido(P.sim)).trim(),
       d.ejecutando ? "El tiempo baja cada 2 s; se vuelve a calcular cada 5 min y tras cada compra." : ""].filter(Boolean).join("\n");
-    h += "<div style='cursor:help' title=\"" + attr(tipMeta) + "\"><div class='tenue'>Meta actual</div><div style='display:flex;gap:8px;align-items:baseline'><span class='meta' style='flex:1'>" + (P.auto ? "🏗 " : "") + P.label + "</span><b style='color:#30d158'>" + textoRestante(P) + "</b></div></div>" + barrasMeta(P) + masLento(P);
+    h += "<div style='cursor:help' title=\"" + attr(tipMeta) + "\"><div class='tenue'>Meta actual</div><div style='display:flex;gap:8px;align-items:baseline'><span class='meta' style='flex:1'>" + (P.auto ? "🏗 " : "") + P.label + "</span><b style='color:#30d158'>" + textoRestante(P) + "</b>" +
+      "<button data-a='barras' style='" + est + ";min-width:28px;padding:0' title='" + (d.barrasChicas ? "Mostrar las barras de progreso" : "Ocultar las barras: queda solo el tiempo restante") + "' aria-label='" + (d.barrasChicas ? "Mostrar las barras de progreso" : "Ocultar las barras de progreso") + "' aria-expanded='" + (d.barrasChicas ? "false" : "true") + "'>" + (d.barrasChicas ? "▸" : "▾") + "</button></div></div>" + (d.barrasChicas ? "" : barrasMeta(P) + masLento(P));
     // avisos: una línea cada uno, el texto completo al pasar el mouse
     if (d.atasco && d.ejecutando) h += avisoCorto(d.atasco, "#ff6961");
     (P.avisos || []).forEach(function (a) {
@@ -3544,6 +3545,7 @@
     var i = +(e.target.getAttribute("data-i") || 0);
     try {
       if (a === "x") { encenderLoMio("cerraste el panel"); guardar(); clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); quitarEscuchas(window.__kgPlanVista); return; }
+      if (a === "barras") { d.barrasChicas = !d.barrasChicas; guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "ocultarAviso") { var bt = e.target.closest("[data-a]"); (d.avisosOcultos = d.avisosOcultos || {})[bt.getAttribute("data-i")] = true; guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "vueltaOk") { d.vuelta = null; pintar(); return; }
       if (a === "vueltaVer") { d.vuelta = d.ausencias[i]; pintar(); caja.scrollTop = 0; return; }
