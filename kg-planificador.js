@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 metas en paralelo"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 consejo de religion"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2266,6 +2266,7 @@
     if (segundos % 10 === 0) { fursHist.push(R("furs").value); if (fursHist.length > 31) fursHist.shift(); }
     if (d.on.manuscript && lleno("culture", A.CULTURA_PCT) && !fest) gastarCultura(resF);
     if (d.fondo.length && segundos % 5 === 1) metaFondo(res);
+    if (segundos % 10 === 4 && (!d.consejoRel || Date.now() - d.consejoRel.t > CONSEJO_REL_SEG * 1000)) refrescarConsejoRel();
     var resO = d.fondo.length ? reservaFondo(res) : res;
     if (d.on.oportunidad && segundos % 10 === 0) oportunidad(resO);
     if (d.on.escasos && segundos % 10 === 3) encenderConsumidores();
@@ -2767,6 +2768,59 @@
     return det("fondo", "En paralelo (" + d.fondo.length + ") <span style='font-weight:normal'>· con lo que sobra</span>", h, true, "", "Se compran solas en cuanto alcanzan, con lo que no necesita la meta actual ni la cola. No usan gatitos ni atrasan nada.");
   }
 
+  // ---------- consejo de religión: ¿conviene Transcend o Adore the galaxy? (se recalcula cada 10 min) ----------
+  // Solo aconseja: Transcend y Adore son decisiones tuyas. Transcend gasta epiphany (baja el bono de Praise) y multiplica por
+  // (nivel+1)² lo que da cada Adore. Adore pone el worship en cero (se pierde el bono de Solar Revolution hasta volver a juntarlo).
+  var CONSEJO_REL_SEG = 600, PERDIDA_PRAISE_MAX = 0.05;
+  function consejoReligion() {
+    var r = game.religion; if (!conocido("religion") || !r.getRU("transcendence").on) return null;
+    var tier = r.transcendenceTier, ratio = r.faithRatio, fa = r.faith, pct = function (x) { return (Math.round(x * 1000) / 10) + " %"; };
+    var ep = function (x) { return x >= 10 ? num(x) : x.toFixed(x < 1 ? 3 : 2); };
+    var apo = function (x) { return game.getUnlimitedDR(Math.max(0, x), 0.1) * 0.1; };
+    var rate = game.getResourcePerTick("faith", true) * tps();
+    var n = 0, nBarato = 0, gasto = 0, gastoBarato = 0;
+    for (;;) {
+      var c1 = r._getTranscendTotalPrice(tier + n + 1) - r._getTranscendTotalPrice(tier + n);
+      if (!isFinite(c1) || gasto + c1 > ratio) break;
+      gasto += c1; n++;
+      if ((1 + apo(ratio)) / (1 + apo(ratio - gasto)) - 1 <= PERDIDA_PRAISE_MAX) { nBarato = n; gastoBarato = gasto; }
+      if (n >= 50) break;
+    }
+    var sig = r._getTranscendNextPrice(), out = { lineas: [], firma: "" };
+    if (nBarato > 0) {
+      out.lineas.push("<b>Transcend ahora:</b> " + nBarato + (nBarato > 1 ? " niveles (nivel " + (tier + nBarato) + ")" : " nivel (nivel " + (tier + 1) + ")") + " cuesta" + (nBarato > 1 ? "n" : "") + " " + ep(gastoBarato) + " de epiphany de los " + ep(ratio) +
+        " que tienes; el bono de Praise baja de " + pct(apo(ratio)) + " a " + pct(apo(ratio - gastoBarato)) + " y cada Adore rinde ×" + Math.pow(tier + nBarato + 1, 2) + " en vez de ×" + Math.pow(tier + 1, 2));
+      out.firma = "T" + nBarato;
+    } else if (n > 0) {
+      out.lineas.push("Transcend: espera. El siguiente nivel cuesta " + ep(sig) + " y dejaría el bono de Praise en " + pct(apo(ratio - sig)) + " (hoy " + pct(apo(ratio)) + "). Conviene cuando tengas más epiphany.");
+      out.firma = "Te";
+    } else {
+      out.lineas.push("Transcend: no alcanza. El siguiente nivel cuesta " + ep(sig) + " de epiphany y tienes " + ep(ratio) + ".");
+      out.firma = "Tn";
+    }
+    if (!r.getRU("apocripha").on) { out.lineas.push("Adore the galaxy: todavía no se puede (falta construir Apocrypha)."); out.firma += "A0"; }
+    else if (rate > 0) {
+      var mult = Math.pow(tier + 1 + nBarato, 2) * 1.01, ganaria = fa / 1e6 * mult, apoNuevo = apo(ratio - gastoBarato + ganaria);
+      var vuelta = 0.9 * fa / (rate * (1 + apoNuevo)), rinde = ganaria >= ratio - gastoBarato && ganaria >= sig, bueno = rinde && vuelta <= 6 * 3600;
+      if (bueno) {
+        out.lineas.push("<b>Adore the galaxy ahora:</b> da +" + ep(ganaria) + " de epiphany (tienes " + ep(ratio - gastoBarato) + ") y el bono de Praise sube a " + pct(apoNuevo) + ". Pierdes el worship (" + num(fa) + "): el bono de Solar Revolution (" + pct(game.religion.getSolarRevolutionRatio()) + ") tarda ~" + tiempo(vuelta) + " en volver." + (nBarato > 0 ? " Hazlo después de Transcend." : ""));
+        out.firma += "Aok";
+      } else {
+        var falta = Math.max(0, (ratio - gastoBarato) * 1e6 / mult - fa), t = falta / (rate * (1 + apo(ratio)));
+        out.lineas.push("Adore the galaxy: espera. " + (rinde ? "Daría +" + ep(ganaria) + " de epiphany, pero perderías el worship (" + num(fa) + ") y el bono de Solar Revolution (" + pct(game.religion.getSolarRevolutionRatio()) + ") tardaría ~" + tiempo(vuelta) + " en volver."
+          : "Hoy daría +" + ep(ganaria) + " de epiphany y perderías el worship (" + num(fa) + ", bono de Solar Revolution " + pct(game.religion.getSolarRevolutionRatio()) + ", ~" + tiempo(vuelta) + " en volver). Vale la pena con ~" + num(fa + falta) + " de worship" + (isFinite(t) ? " (~" + tiempo(t) + " más de Praise)" : "") + "."));
+        out.firma += "Ae";
+      }
+    }
+    return out;
+  }
+  function refrescarConsejoRel() {
+    var antes = d.consejoRel && d.consejoRel.firma, c;
+    try { c = consejoReligion(); } catch (e) { callado(e); c = null; }
+    d.consejoRel = c ? Object.assign(c, { t: Date.now() }) : { t: Date.now(), lineas: [], firma: "" };
+    if (c && antes !== undefined && antes !== c.firma) anotar("Religión: " + sinHtml(c.lineas[0]).slice(0, 160));
+  }
+
   // ---------- fe ----------
   function fe(res) {
     var f = R("faith"); if (!f.maxValue || f.value < f.maxValue * 0.98) return;
@@ -2991,6 +3045,7 @@
       h.push("Estimado vs real" + (fh ? " (últimas " + fh.n + " metas: tardaron " + (fh.f >= 1 ? Math.round((fh.f - 1) * 100) + " % más" : Math.round((1 - fh.f) * 100) + " % menos") + " de lo estimado)" : "") + ": " +
         d.historial.slice(0, 3).map(function (x) { return x.label + " " + tiempo(x.est) + " → " + tiempo(x.real); }).join(" · "));
     }
+    if (d.consejoRel && d.consejoRel.lineas.length) h.push("<b>Religión</b> (calculado hace " + tiempo(Math.max(60, (Date.now() - d.consejoRel.t) / 1000)) + ", se actualiza cada 10 min):<br>" + d.consejoRel.lineas.join("<br>"));
     h.push("Velocidad del juego: " + tps().toFixed(1) + " ticks/s");
     return h.join("<br>");
   }
