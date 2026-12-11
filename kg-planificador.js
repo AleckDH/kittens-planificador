@@ -43,17 +43,18 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 estado y datos"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 bitacora nueva y letra grande"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
     d = {};
-    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.eventos = g.eventos; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
+    try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.eventos = g.eventos; d.ausencias = g.ausencias; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.cola = g.cola || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
     festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, apagar: true, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = (d.log || []).filter(function (x) { return !/Reparto: |Plan calculado/.test(x); }); // ya no se anotan
-  d.eventos = d.eventos || []; // todo lo anotado, con fecha: para el resumen al volver
+  d.eventos = d.eventos || []; // la bitácora: todo lo anotado, con fecha (d.log es la de versiones anteriores)
+  d.ausencias = d.ausencias || []; // los resúmenes de las últimas 3 ausencias
   d.corr = d.corr || {}; // aprendido: producción real ÷ calculada, por recurso
   d.noComprar = d.noComprar || {}; // modo edificios: los que desmarcó
   d.cola = d.cola || [];        // cola: varias metas, una tras otra [{type, name, label}]
@@ -64,10 +65,10 @@
   d.ejecutando = !!d.ejecutando;
   d.pausa = !!d.pausa;
   var actividad = 0, segundos = 0, ultimoReparto = -999, ultimoUnicornio = -999, infoUnicornio = "", calculando = false, abiertos = {}, ultimaBusqueda = -999, ultimaReestimacion = 0, ultimaEtapa = null;
-  var ultimaAccion = Date.now(), segAccion = 0, totAccion = Object.assign({}, d.tot), totAccionT = 0; // la última vez que ella tocó mouse o teclado
+  var ultimaAccion = Date.now(), segAccion = 0, totAccion = Object.assign({}, d.tot), totAccionT = 0, metaAccion = null; // la última vez que ella tocó mouse o teclado
   function guardar() {
     try {
-      localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 150), eventos: d.eventos.slice(-500), tot: d.tot, totDesde: d.totDesde,
+      localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.eventos.length ? [] : d.log.slice(0, 40), eventos: d.eventos.slice(-1000), ausencias: d.ausencias, tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
         ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, apagadosScript: d.apagadosScript || {}, esquina: d.esquina }));
@@ -98,38 +99,37 @@
   }
   function textoLimite() { return A.HORAS_MAX >= 48 ? Math.round(A.HORAS_MAX / 24) + " días" : A.HORAS_MAX + " h"; }
   function hora(ts) { var t = ts ? new Date(ts) : new Date(); return ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2); }
-  var notas = {}; // tratos: {clave: {linea, datos}} para sumar cantidades
-  // el mismo mensaje con otros números es "el mismo": se acumula en una línea (arriba, con ×N)
-  function claveNota(t) { return t.replace(/^\d\d:\d\d /, "").replace(/ ×\d+$/, "").replace(/\d[\d.,]*( ?[KM]\b)?/g, "#"); }
-  // además de la bitácora (que junta las líneas iguales), cada anotación va con su fecha para "mientras no estabas".
-  // Se juntan solo las de la misma ausencia, así no se mezcla lo de antes con lo nuevo
-  function anotarEvento(txt, clave, extra) {
-    var k = clave || claveNota(txt), ev = d.eventos, i = ev.length - 1;
+  // el mismo mensaje con otros números es "el mismo"
+  function claveNota(t) { return t.replace(/ ×\d+$/, "").replace(/\d[\d.,]*( ?[KM]\b)?/g, "#"); }
+  // categoría de cada anotación (para los filtros y el resumen); lo que no encaja queda en "otro": nada se pierde
+  function categoria(txt, extra) {
+    if (extra && extra.raza) return "trato";
+    if (/^(✓ |¡Meta cumplida)/.test(txt)) return "meta";
+    if (/^(⚠|Error|No pude|Cola: error|Edificios: error)/.test(txt)) return "aviso";
+    if (/^(Compré|Oportunidad: compré|Fe: compré|Unicornios: compré|Embassy con) /.test(txt)) return "compra";
+    if (/^Comercié /.test(txt)) return "trato";
+    if (/^(Líder nuevo|Ascendí|Apagué|Apagaste|Encendí|Encendiste|Exploradores|Unicornios: sacrifiqué|Fabriqué barcos)/.test(txt)) return "edificio";
+    return "otro";
+  }
+  function unirGana(a, b) { var o = Object.assign({}, a); Object.keys(b || {}).forEach(function (r) { o[r] = (o[r] || 0) + b[r]; }); return o; }
+  // d.eventos es la bitácora (la más vieja primero). Al escribir solo se juntan las iguales mientras ella no está
+  // (y las repetidas seguidas); el resto se agrupa al mostrar, así lo de antes nunca salta encima de lo nuevo
+  function anotar(txt, clave, extra) {
+    var t = Date.now(), k = clave || claveNota(txt), ev = d.eventos, i = ev.length - 1;
+    var e = { t: t, t0: t, x: txt, k: k, n: 1, c: categoria(txt, extra) };
+    if (extra && extra.raza) { e.raza = extra.raza; e.n = extra.n; e.gana = Object.assign({}, extra.gana); }
     while (i >= 0 && ev[i].k !== k) i--;
-    var e = { t: Date.now(), x: txt, k: k, n: 1 };
-    if (extra) { e.raza = extra.raza; e.n = extra.n; e.gana = Object.assign({}, extra.gana); }
-    if (i >= 0 && ev[i].t >= ultimaAccion) {
-      var v = ev.splice(i, 1)[0]; e.n += v.n || 1;
-      if (e.gana) Object.keys(v.gana || {}).forEach(function (r) { e.gana[r] = (e.gana[r] || 0) + v.gana[r]; });
+    if (i >= 0 && (ev[i].t >= ultimaAccion || t - ev[i].t < 5000)) {
+      var v = ev.splice(i, 1)[0]; e.n += v.n || 1; e.t0 = v.t0 || v.t;
+      if (e.raza) e.gana = unirGana(v.gana, e.gana);
     }
-    ev.push(e); if (ev.length > 500) ev.splice(0, ev.length - 500);
+    ev.push(e); if (ev.length > 1000) ev.splice(0, ev.length - 1000);
   }
-  function anotar(txt, clave, datos, extra) {
-    anotarEvento(txt, clave, extra);
-    var linea = hora() + " " + txt, i = -1;
-    if (clave) { i = notas[clave] ? d.log.indexOf(notas[clave].linea) : -1; notas[clave] = { linea: linea, datos: datos }; }
-    else {
-      var k = claveNota(txt); i = d.log.findIndex(function (l) { return claveNota(l) === k; });
-      if (i >= 0) { var m = / ×(\d+)$/.exec(d.log[i]); linea += " ×" + (m ? +m[1] + 1 : 2); }
-    }
-    if (i >= 0) d.log.splice(i, 1);
-    d.log.unshift(linea); d.log.length = Math.min(d.log.length, 150);
-  }
-  function anotarTrato(raza, n, gana) { // gana: {recurso: cantidad}
-    var clave = "trato|" + raza, previo = notas[clave] && d.log.indexOf(notas[clave].linea) >= 0 ? notas[clave].datos : { n: 0, gana: {} };
-    previo.n += n; Object.keys(gana).forEach(function (r) { previo.gana[r] = (previo.gana[r] || 0) + gana[r]; });
-    var txt = Object.keys(previo.gana).filter(function (r) { return Math.abs(previo.gana[r]) > 1e-6; }).map(function (r) { return "+" + num(previo.gana[r]) + " " + titulo(r); }).join(", ");
-    anotar("Comercié " + previo.n + " veces con " + raza + ": " + (txt || "nada"), clave, previo, { raza: raza, n: n, gana: gana });
+  function anotarTrato(raza, n, gana) { anotar("Comercié con " + raza, "trato|" + raza, { raza: raza, n: n, gana: gana }); } // gana: {recurso: cantidad}
+  // una línea por meta: la de cuando se cumple (agregarla, empezarla y comprarla no se anotan)
+  function anotarHecha(P, tiempos) {
+    var c0 = P.deCola && d.cola[0];
+    anotar("✓ " + P.label + (c0 && c0.solo ? " (la elegí yo)" : "") + (tiempos || ""), "meta|" + Date.now());
   }
   // errores que no frenan nada: a la consola, una sola vez cada uno
   function callado(e) { var k = String((e && e.message) || e); callado.v = callado.v || {}; if (!callado.v[k]) { callado.v[k] = 1; console.warn("[Planificador]", e); } }
@@ -1851,9 +1851,9 @@
     }
     var p = d.plan.pasos[0];
     if (!p) {
-      if (!d.plan.metaHecha) { if (!d.plan.auto) anotar("¡Meta cumplida: " + d.plan.label + "!"); registrarResultado(); }
+      if (!d.plan.metaHecha) { var tardo = registrarResultado(); if (!d.plan.auto) anotarHecha(d.plan, tardo); }
       if (d.plan.deCola && d.cola.length && !d.plan.metaHecha) { d.cola.shift(); d.colaEst = null; d.colaTotal = null; }
-      if (d.colaActiva && !d.cola.length) { d.colaActiva = false; anotar("Cola terminada"); }
+      if (d.colaActiva && !d.cola.length) { d.colaActiva = false; }
       // sigue con la cola; si no hay, con el edificio que tarde menos
       if (!d.colaActiva && d.on.edificios) { d.modoEdificios = true; ultimaBusqueda = -999; }
       d.ejecutando = false; d.plan = null; guardar(); return;
@@ -1881,10 +1881,10 @@
     var col = colchones(); // no deja sin insumos a Smelters, Magnetos, etc.
     if (p.p.every(function (x) { return R(x.name).value >= x.val + colCompra(col, x, R(x.name).maxValue || Infinity, game.getResourcePerTick(x.name, true) || 0); })) {
       if (comprar(p.type, p.name)) {
-        anotar("Compré " + etiqueta(p.type, p.name) + (p.motivo !== "meta" ? " (" + (p.despues ? "para las metas siguientes" : p.motivo) + ")" : ""));
+        if (p.motivo !== "meta" || d.plan.auto) anotar("Compré " + etiqueta(p.type, p.name) + (p.motivo !== "meta" ? " (" + (p.despues ? "para las metas siguientes" : p.motivo) + ")" : ""));
         terminarPaso(); ultimoReparto = -999;
         if (p.motivo === "meta" && d.plan.pasos.length) { // quedan las ayudas para la cola: la meta ya está
-          d.plan.metaHecha = true; anotar("¡Meta cumplida: " + d.plan.label + "! Ahora lo que acelera las siguientes"); registrarResultado();
+          d.plan.metaHecha = true; var tardo2 = registrarResultado(); if (!d.plan.auto) anotarHecha(d.plan, tardo2);
           if (d.plan.deCola && d.cola.length) { d.cola.shift(); d.colaEst = null; d.colaTotal = null; } // ya no está pendiente
         }
         guardar();
@@ -1930,7 +1930,10 @@
   }
   function terminarPaso() {
     var p = d.plan.pasos.shift(); if (!p) return;
-    (d.plan.hechos = d.plan.hechos || []).push({ texto: textoPaso(p).replace(/<[^>]+>/g, ""), t: Date.now() });
+    var hechos = (d.plan.hechos = d.plan.hechos || []), u = hechos[hechos.length - 1];
+    if (p.type === "trade" && u && u.raza === p.name) { u.k += p.kHechos || 0; u.t = Date.now(); u.texto = "Comerciar " + u.k + " veces con " + nombreRaza(p.name); }
+    else if (p.type === "trade") hechos.push({ raza: p.name, k: p.kHechos || 0, texto: "Comerciar " + (p.kHechos || 0) + " veces con " + nombreRaza(p.name), t: Date.now() });
+    else hechos.push({ texto: textoPaso(p).replace(/<[^>]+>/g, ""), t: Date.now() });
     d.jobActual = null; d.etapaActual = null; d.reestimar = true; // la etapa siguiente se elige de cero
   }
   // cuánto tienes de lo que pide un paso (los fabricados se cuentan en materias primas)
@@ -2018,16 +2021,18 @@
     var h = "", hechos = P.hechos || [];
     if (hechos.length) h += det("hechos", "✓ Hechos (" + hechos.length + ")", hechos.slice(-10).map(function (x) {
       return "<div style='color:#30d158'>✓ " + x.texto + " <span style='color:#aeaeb2'>(" + hora(x.t) + ")</span></div>";
-    }).join(""), false, "color:#30d158;font-size:11.5px");
+    }).join(""), false, "color:#30d158;font-size:13.5px");
     // el mismo edificio varias veces seguidas va en una línea: "Oil Well ×5"
     var grupos = [];
     P.pasos.forEach(function (p, i) {
       var g = grupos[grupos.length - 1];
       if (g && p.type === "buildings" && g.p.type === p.type && g.p.name === p.name && g.p.motivo === p.motivo && !g.p.despues === !p.despues) g.n++;
-      else grupos.push({ p: p, i: i, n: 1 });
+      else if (g && p.type === "trade" && g.p.type === "trade" && g.p.name === p.name) { g.k += p.k; g.gana = unirGana(g.gana, p.gana); }
+      else grupos.push({ p: p, i: i, n: 1, k: p.k, gana: p.gana });
     });
     var filas = grupos.map(function (gr, j) {
       var p = gr.p, i = gr.i;
+      if (p.type === "trade") p = Object.assign({}, p, { k: gr.k, gana: gr.gana }); // la suma de todas las tandas
       var actual = i === 0 && d.ejecutando, et = textoEtapas(P, i);
       var tip = sinHtml(textoPaso(p)) + (et ? "\n\nEtapas (todos los libres a un oficio a la vez):\n" + et : "");
       var f = "<div title=\"" + attr(tip) + "\" style='margin-top:2px;cursor:help" + (actual ? ";color:#fff" : "") + "'>" +
@@ -2039,9 +2044,9 @@
     if (P.pasos.length === 1 && P.pasos[0].motivo === "meta" && !hechos.length && !P.barcos) return d.ejecutando && d.etapaActual && d.etapaActual.job ? "<div class='tenue'>Ahora: " + (JT[d.etapaActual.job] || d.etapaActual.job) + (d.etapaActual.recurso ? " (" + titulo(d.etapaActual.recurso) + ")" : "") + "</div>" : "";
     var MAX = 5;
     h += filas.slice(0, MAX).join("");
-    if (filas.length > MAX) h += det("pasosMas", (filas.length - MAX) + " más", filas.slice(MAX).join(""), false, "color:#aeaeb2;font-size:11.5px");
+    if (filas.length > MAX) h += det("pasosMas", (filas.length - MAX) + " más", filas.slice(MAX).join(""), false, "color:#aeaeb2;font-size:13.5px");
     if (P.barcos) h += "<div style='color:#aeaeb2' title='Se fabrican cuando hay materiales; los tratos no esperan'>+ " + cortoPaso(P.barcos) + " aparte</div>";
-    return det("pasos", "Pasos (" + P.pasos.length + ")", h, true, "", "Pasa el mouse sobre un paso para ver el detalle y sus etapas");
+    return det("pasos", "Pasos (" + filas.length + ")", h, true, "", "Pasa el mouse sobre un paso para ver el detalle y sus etapas");
   }
   // barra de avance del paso actual y a qué oficio van los libres (el detalle por recurso, en el tooltip)
   function progresoPaso(p, margen) {
@@ -2049,12 +2054,12 @@
     var tipAv = av.map(function (x) { return titulo(x.r) + ": " + Math.round(x.pct * 100) + " %" + (x.falta > 0 ? " (faltan " + num(x.falta) + ")" : ""); }).join("\n") +
       (p.type === "trade" ? "\nFaltan " + p.k + " tratos" : p.type === "ship" ? "\nFaltan " + p.veces + " fabricaciones" : "") +
       (ea && ea.job ? "\nTodos los libres a " + (JT[ea.job] || ea.job) + (ea.recurso ? ", juntando " + titulo(ea.recurso) : "") : "");
-    return "<div title=\"" + attr(tipAv) + "\" style='font-size:11.5px;margin-left:" + margen + "px;cursor:help;color:#d1d1d6'>" + barra(tot) + Math.round(tot * 100) + " %" +
+    return "<div title=\"" + attr(tipAv) + "\" style='font-size:13.5px;margin-left:" + margen + "px;cursor:help;color:#d1d1d6'>" + barra(tot) + Math.round(tot * 100) + " %" +
       (ea && ea.job ? " · " + (JT[ea.job] || ea.job) + (ea.recurso ? " (" + titulo(ea.recurso) + ")" : "") : "") + "</div>";
   }
   // un paso en pocas palabras (el detalle va en el tooltip, con textoPaso)
   function cortoPaso(p) {
-    var g = function (t) { return " <span style='color:#aeaeb2;font-size:11.5px'>" + t + "</span>"; };
+    var g = function (t) { return " <span style='color:#aeaeb2;font-size:13.5px'>" + t + "</span>"; };
     if (p.type === "trade") return nombreRaza(p.name || "zebras") + " ×" + (p.k > 0 ? p.k : (p.kHechos || 0)) + g(textoGana(p));
     if (p.type === "ship") return "Barcos ×" + Math.round(p.veces * ((rec("ship") || { rinde: 1 }).rinde)) + (p.ahorro > 0 ? g("−" + tiempo(p.ahorro)) : "");
     if (p.type === "festival") return "Festival" + g(isFinite(p.ahorro) ? "−" + tiempo(p.ahorro) : "");
@@ -2069,7 +2074,7 @@
   // un aviso largo en una línea: hasta los dos puntos; el texto completo, en el tooltip
   function avisoCorto(txt, color) {
     var plano = sinHtml(txt), i = plano.indexOf(": "), corto = i > 0 && i < 90 ? plano.slice(0, i) : plano.length > 90 ? plano.slice(0, 87) + "…" : plano;
-    return "<div title=\"" + attr(plano) + "\" style='color:" + color + ";font-size:12px;margin-top:3px;cursor:help;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>⚠ " + attr(corto) + "</div>";
+    return "<div title=\"" + attr(plano) + "\" style='color:" + color + ";font-size:14px;margin-top:3px;cursor:help;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>⚠ " + attr(corto) + "</div>";
   }
 
   // ---------- estimado vs real ----------
@@ -2098,12 +2103,12 @@
     else if (P.pausaDesde) { P.pausado = (P.pausado || 0) + (Date.now() - P.pausaDesde); P.pausaDesde = null; }
   }
   function registrarResultado() {
-    var P = d.plan; if (!P || !P.inicio || !isFinite(P.estimado)) return;
+    var P = d.plan; if (!P || !P.inicio || !isFinite(P.estimado)) return "";
     var real = (Date.now() - P.inicio - (P.pausado || 0)) / 1000;
-    if (real < 30) return; // demasiado corto para comparar
+    if (real < 30) return ""; // demasiado corto para comparar
     d.historial.unshift({ label: P.label, est: P.estimado, real: real, fecha: Date.now() });
     d.historial.length = Math.min(d.historial.length, 10);
-    anotar("Estimado " + tiempo(P.estimado) + ", real " + tiempo(real) + " (" + (real >= P.estimado ? "+" : "") + Math.round((real / Math.max(1, P.estimado) - 1) * 100) + " %)");
+    return " · tardó " + tiempo(real) + " (estimado " + tiempo(P.estimado) + ")";
   }
   // cuánto más (o menos) tardaron de verdad las últimas metas: real / estimado
   function factorHistorial() {
@@ -2685,10 +2690,8 @@
     game.diplomacy.tradeMultiple(z.race, n); actividad++;
     var gano = Object.keys(antes).map(function (r) { return { r: r, v: R(r).value - antes[r] }; }).filter(function (x) { return x.v > 0; });
     sumar("tratos", n); if (z.race.name === "zebras") sumar("titanium", R("titanium").value - (antes.titanium || 0));
-    var txt = gano.map(function (x) { return "+" + num(x.v) + " " + titulo(x.r); }).join(", ") || "nada (mala suerte)";
     estado("comerció " + n + " veces con " + z.titulo + " por " + mejor.que.map(titulo).join(", ") + " (" + hora() + ")");
-    anotar("Gold: " + n + " tratos con " + z.titulo + (mejor.v ? " (al plan le falta " + mejor.que.map(titulo).join(", ") + ")" : mejor.rent ? " (rentable: recibe " + mejor.rent.ratio.toFixed(1) + " veces lo que paga)" : "") + " → " + txt,
-      null, null, { raza: z.titulo, n: n, gana: gano.reduce(function (o, x) { o[x.r] = x.v; return o; }, {}) });
+    anotarTrato(z.titulo, n, gano.reduce(function (o, x) { o[x.r] = x.v; return o; }, {}));
   }
 
   // ---------- compras de oportunidad: mejoras del workshop e investigaciones con lo que sobra ----------
@@ -2804,7 +2807,7 @@
   var viejoCss = document.getElementById("kgP_css"); if (viejoCss) viejoCss.remove();
   var css = document.createElement("style"); css.id = "kgP_css";
   css.textContent = [
-    '#kgP{position:fixed;z-index:99999;box-sizing:border-box;width:min(420px,95vw);max-height:calc(100vh - 66px);overflow:auto;padding:12px;background:#1c1c1e;color:#f2f2f7;border:1px solid #38383a;border-radius:14px;box-shadow:0 10px 30px #0009;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;text-align:left}',
+    '#kgP{position:fixed;z-index:99999;box-sizing:border-box;width:min(480px,95vw);max-height:calc(100vh - 66px);overflow:auto;padding:12px;background:#1c1c1e;color:#f2f2f7;border:1px solid #38383a;border-radius:14px;box-shadow:0 10px 30px #0009;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;text-align:left}',
     '#kgP button,#kgP select{font:inherit;color:#f2f2f7;background:#3a3a3c;border:0;border-radius:7px;min-height:26px;padding:3px 10px;margin:0;cursor:pointer}',
     '#kgP button{font-weight:600}','#kgP select{flex:1;min-width:0;background:#2c2c2e;border:1px solid #48484a}',
     '#kgP button:hover{filter:brightness(1.2)}','#kgP button:active{filter:brightness(.85)}',
@@ -2813,7 +2816,7 @@
     '#kgP .card select{background:#1c1c1e}',
     '#kgP details{margin-top:8px;padding-top:6px;border-top:1px solid #48484a}','#kgP summary{cursor:pointer;min-height:22px}',
     '#kgP .lista>details:first-child{margin-top:0;padding-top:0;border-top:0}',
-    '#kgP .meta{font-size:16px;font-weight:600}','#kgP .tenue{color:#aeaeb2;font-size:11.5px}',
+    '#kgP .meta{font-size:18px;font-weight:600}','#kgP .tenue{color:#aeaeb2;font-size:13.5px}',
     '#kgP .grande{height:6px;background:#48484a;border-radius:3px;margin:8px 0 4px}',
     '#kgP .grande>div{height:6px;background:#30d158;border-radius:3px}',
     '#kgP label{display:flex;align-items:center;gap:6px;min-height:24px;margin:0}',
@@ -2911,7 +2914,7 @@
     var t = d.tot, partes = NOMBRES_TOT.filter(function (x) { return t[x[0]] > 0; }).map(function (x) { return "<b>" + num(t[x[0]]) + "</b> " + x[1]; });
     var hace = (Date.now() - d.totDesde) / 1000;
     return "Hace " + tiempo(hace).replace("ya", "un momento") + ": " + (partes.join(" · ") || "todavía nada") +
-      " <button data-a='resumen0' style='" + est + ";font-size:11px'>Reiniciar</button>";
+      " <button data-a='resumen0' style='" + est + ";font-size:13px'>Reiniciar</button>";
   }
   var datosCache = null; // los datos miden el festival y los precios de las casas: se rehacen cada 30 s, no en cada redibujo
   function datosPanel() {
@@ -2967,7 +2970,7 @@
         "<div style='margin-top:4px'><button data-a='edificios' style='" + est + "' title='Sin meta: compra uno tras otro el edificio que tarde menos.'>Solo comprar edificios</button></div>";
     }
     var sinAy = Math.abs(tcomp(P.sim) - P.sinAyuda) > 1 ? "Sin los edificios sugeridos: " + (isFinite(P.sinAyuda) ? (P.sinAyuda > A.HORAS_MAX * 3600 ? "unas " : "") + tiempo(P.sinAyuda) : "nunca a ese ritmo") : "";
-    var h = "", gris = function (t, tip) { return "<span style='color:#aeaeb2;font-size:11.5px" + (tip ? ";cursor:help" : "") + "'" + (tip ? " title=\"" + attr(tip) + "\"" : "") + ">" + t + "</span>"; };
+    var h = "", gris = function (t, tip) { return "<span style='color:#aeaeb2;font-size:13.5px" + (tip ? ";cursor:help" : "") + "'" + (tip ? " title=\"" + attr(tip) + "\"" : "") + ">" + t + "</span>"; };
     // encabezado: meta y tiempo; lo demás (cola, mantenimiento, sin ayudas, corrección por el historial) en el tooltip
     var tipMeta = [P.auto ? "Modo edificios: el que tarda menos" + (rk ? "\nCandidatos:\n" + rk : "") : "",
       P.deCola && d.cola.length > 1 ? "Meta 1 de " + d.cola.length + " de la cola" + (P.nSig ? "; el plan mira también las " + P.nSig + " siguientes" : "") : "",
@@ -2980,7 +2983,7 @@
       if (a.indexOf(" apagados, y producen ") < 0) { h += avisoCorto(a, "#ffd60a"); return; }
       var k = a.replace(/[0-9]+ /, "");
       if ((d.avisosOcultos || {})[k]) return;
-      h += "<div style='display:flex;gap:6px;align-items:flex-start;margin-top:4px;font-size:11.5px'><span class='tenue' style='flex:1'>" + attr(a) + "</span><button data-a='ocultarAviso' data-i='" + attr(k).replace(/'/g, "&#39;") + "' title='No mostrar más este aviso' aria-label='No mostrar más este aviso'>✕</button></div>";
+      h += "<div style='display:flex;gap:6px;align-items:flex-start;margin-top:4px;font-size:13.5px'><span class='tenue' style='flex:1'>" + attr(a) + "</span><button data-a='ocultarAviso' data-i='" + attr(k).replace(/'/g, "&#39;") + "' title='No mostrar más este aviso' aria-label='No mostrar más este aviso'>✕</button></div>";
     });
     if (P.imposible) h += avisoCorto("Sin tope para " + Object.keys(P.imposible).map(titulo).join(", ") + ": no encontré edificios que lo suban lo suficiente", "#ff6961");
     if (P.sinZebras) h += avisoCorto("Sin Zebras: faltan " + num(P.faltaTi) + " de titanium: no puedes comerciar con las Zebras todavía (necesitas al menos 1 barco)", "#ff6961");
@@ -3008,7 +3011,7 @@
     por += "<div style='margin-top:3px'>" + extra.join(gris(" · ")) + "</div>";
     por += textoBlueprints(P.blueprints);
     var dec = (P.decisiones || []).map(function (x) { return "<div>" + x + "</div>"; }).join("");
-    if (dec) por += det("decisiones", "Por qué así", "<div style='font-size:11.5px;color:#d1d1d6'>" + dec + "</div>", false, "color:#aeaeb2;font-size:11.5px", "Lo que el plan probó (tratos, barcos, Tradeposts) y por qué lo hace o no");
+    if (dec) por += det("decisiones", "Por qué así", "<div style='font-size:13.5px;color:#d1d1d6'>" + dec + "</div>", false, "color:#aeaeb2;font-size:13.5px", "Lo que el plan probó (tratos, barcos, Tradeposts) y por qué lo hace o no");
     h += det("porque", "Qué te frena", por, false, "", "Lo que más tarda, con todos los libres en el mejor oficio");
     // los botones del plan de la cola están en la cola; el modo edificios tiene los suyos
     if (P.auto || P.type === "juntar") h += "<div style='margin-top:6px'>" + botonesMarcha() + "</div>";
@@ -3020,7 +3023,7 @@
     if (!pr || !pr.length) return "";
     return pr.map(function (x) {
       var hay = (R(x.name) || { value: 0 }).value, pct = Math.floor(100 * Math.max(0, Math.min(1, hay / x.val)));
-      return "<div style='display:flex;gap:8px;align-items:center;font-size:11.5px;cursor:help' title=\"" + attr(num(hay) + " de " + num(x.val)) + "\"><span style='width:80px;overflow:hidden;text-overflow:ellipsis'>" + titulo(x.name) + "</span>" +
+      return "<div style='display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:help' title=\"" + attr(num(hay) + " de " + num(x.val)) + "\"><span style='width:80px;overflow:hidden;text-overflow:ellipsis'>" + titulo(x.name) + "</span>" +
         "<div class='grande' style='flex:1;margin:4px 0' role='progressbar' aria-label='" + attr(titulo(x.name)) + "' aria-valuemin='0' aria-valuemax='100' aria-valuenow='" + pct + "'><div style='width:" + pct + "%'></div></div>" +
         "<span class='tenue' style='width:34px;text-align:right'>" + pct + " %</span></div>";
     }).join("");
@@ -3076,28 +3079,28 @@
       }
       return "<div style='display:flex;gap:6px;align-items:center" + (activo ? ";color:#fff" : "") + "'>" +
         "<span style='flex:1'>" + (activo ? "▶ " : "<span style='color:#aeaeb2'>" + (i + 1) + ".</span> ") + c.label +
-        (txt ? " <span style='color:#aeaeb2;font-size:11.5px;cursor:help' title='" + tip + "'>" + txt + "</span>" : "") + "</span>" +
+        (txt ? " <span style='color:#aeaeb2;font-size:13.5px;cursor:help' title='" + tip + "'>" + txt + "</span>" : "") + "</span>" +
         (i > 0 ? "<button data-a='colaSubir' data-i='" + i + "' style='" + est + ";min-width:24px;padding:0' title='Subir' aria-label='Subir en la cola'>↑</button>" : "") +
         "<button data-a='colaQuitar' data-i='" + i + "' style='" + est + ";min-width:24px;padding:0' title='Quitar de la cola' aria-label='Quitar de la cola'>✕</button></div>";
     }).join("");
     h += "<div style='margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'>" + botonesMarcha() +
       "<button data-a='colaVaciar' style='" + est + "' title='Saca todas las metas de la cola'>Vaciar</button></div>";
     var os = d.ordenSugerido;
-    if (os && os.firma === firmaCola()) h += "<div style='margin-top:4px;color:#30d158;font-size:11.5px'>En otro orden termina ~" + tiempo(os.ahorro) + " antes: " + os.texto +
-      " <button data-a='aplicarOrden' style='" + est + ";font-size:11px'>Usar ese orden</button></div>";
+    if (os && os.firma === firmaCola()) h += "<div style='margin-top:4px;color:#30d158;font-size:13.5px'>En otro orden termina ~" + tiempo(os.ahorro) + " antes: " + os.texto +
+      " <button data-a='aplicarOrden' style='" + est + ";font-size:13px'>Usar ese orden</button></div>";
     // el total va en el título (el detalle, en el tooltip)
     var total = d.colaTotal && d.colaTotal.t && d.cola.length > 1 ? " · ~" + tiempo(tiempoCola(d.colaTotal)) : "";
     var tipT = total ? (d.colaTotal.completa ? "Toda la cola" : "Hasta donde se puede calcular") + ": ~" + tiempo(tiempoCola(d.colaTotal)) + ". Cada meta se vuelve a calcular al llegar." : "";
     return det("cola", "Cola (" + d.cola.length + ") <span style='font-weight:normal'>· " + estadoMarcha() + total + "</span>", h, true, "", tipT);
   }
   function linea(nombre, txt, tip) {
-    return "<div style='font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help' title=\"" + attr(tip || sinHtml(txt)) + "\"><b>" + nombre + ":</b> " + txt + "</div>";
+    return "<div style='font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help' title=\"" + attr(tip || sinHtml(txt)) + "\"><b>" + nombre + ":</b> " + txt + "</div>";
   }
   function pintar() {
-    var h = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">Planificador <span style="font-weight:normal;font-size:11px;color:#aeaeb2" title="Versión cargada: si no coincide con la última, recarga la página (F5) y vuelve a usar el marcador">v' + VERSION + '</span></b>' + botonesEsquina() + '<button data-a="x" aria-label="Cerrar el panel" style="' + est + '" title="Cerrar el panel (los automáticos se detienen)">✕</button></div>';
+    var h = '<div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:16px">Planificador <span style="font-weight:normal;font-size:13px;color:#aeaeb2" title="Versión cargada: si no coincide con la última, recarga la página (F5) y vuelve a usar el marcador">v' + VERSION + '</span></b>' + botonesEsquina() + '<button data-a="x" aria-label="Cerrar el panel" style="' + est + '" title="Cerrar el panel (los automáticos se detienen)">✕</button></div>';
     if (d.catnipAlerta) h += "<div style='color:#ff6961;font-weight:bold;margin-top:4px'>⚠ " + d.catnipAlerta + "</div>";
-    if (d.vuelta && d.vuelta.texto) h += '<div class="card"><div style="display:flex;gap:6px;align-items:center"><b style="flex:1">' + d.vuelta.titulo + '</b><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div><div style="white-space:pre-line;font-size:11.5px;margin-top:4px">' + attr(d.vuelta.texto) + "</div>" +
-      (d.vuelta.detalle.length ? det("ausencia", "Todo, paso a paso (" + d.vuelta.detalle.length + ")", abiertos.ausencia ? "<div style='font-size:11px;color:#d1d1d6;max-height:220px;overflow:auto;overscroll-behavior:contain'>" + d.vuelta.detalle.map(attr).join("<br>") + "</div>" : "", false) : "") + "</div>";
+    if (d.vuelta && d.vuelta.texto) h += '<div class="card"><div style="display:flex;gap:6px;align-items:center"><b style="flex:1">' + d.vuelta.titulo + '</b><button data-a="vueltaOk" aria-label="Cerrar el resumen">✕</button></div>' + (d.vuelta.avisos && d.vuelta.avisos.length ? '<div style="color:#ff6961;font-size:13.5px;margin-top:4px">⚠ ' + d.vuelta.avisos.length + (d.vuelta.avisos.length === 1 ? " aviso" : " avisos") + "<br>" + d.vuelta.avisos.map(attr).join("<br>") + "</div>" : "") + '<div style="white-space:pre-line;font-size:13.5px;margin-top:4px">' + attr(d.vuelta.texto) + "</div>" +
+      (d.vuelta.detalle.length ? det("ausencia", "Todo, paso a paso (" + d.vuelta.detalle.length + ")", abiertos.ausencia ? "<div style='font-size:13px;color:#d1d1d6;max-height:220px;overflow:auto;overscroll-behavior:contain'>" + d.vuelta.detalle.map(attr).join("<br>") + "</div>" : "", false) : "") + "</div>";
     h += '<div class="card" id="kgP_plan">' + vista + "</div>";
     var agregar = '<div class="tenue">Comprar una meta</div><div style="display:flex;gap:6px;flex-wrap:wrap"><select aria-label="Meta para comprar" id="kgP_meta" style="' + est + ';max-width:240px">' + opcionesMeta() + "</select>" +
       '<button data-a="colaAgregar" style="' + est + ';background:#0066cc" title="Agrega esta meta al final de la cola y calcula el mejor plan para toda la cola">Agregar</button></div>' +
@@ -3115,7 +3118,7 @@
     if (infoUnicornio) ests.push(linea("Unicorns", infoUnicornio.split(" · ")[0], infoUnicornio.replace(/ · /g, "\n")));
     var apr = Object.keys(d.corr).filter(function (r) { return Math.abs(d.corr[r] - 1) >= 0.03; });
     if (d.on.aprender && apr.length) ests.push(linea("Aprendido", apr.map(function (r) { return titulo(r) + " ×" + d.corr[r].toFixed(2); }).join(", "), "Producción real ÷ calculada: las estimaciones ya lo cuentan"));
-    h += det("estado", "Estado y datos", abiertos.estado !== false ? ests.join("") + "<div style='font-size:11.5px'>" + datosPanel() + "</div>" : "", true);
+    h += det("estado", "Estado y datos", abiertos.estado !== false ? ests.join("") + "<div style='font-size:13.5px'>" + datosPanel() + "</div>" : "", true);
     var chk = "<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 10px'>" + FUN.filter(function (f) { return funVisible(f[0]); }).map(function (f) {
       return '<label style="cursor:help" title="' + attr(f[2]) + '"><input type="checkbox" data-k="' + f[0] + '"' + (d.on[f[0]] ? " checked" : "") + "> " + f[1] + "</label>";
     }).join("") + "</div>";
@@ -3126,7 +3129,7 @@
     if (conocido("religion")) cuales += '<label title="Mejoras de religión que se alcanzan en 30 min"><input type="checkbox" data-x="_religion"' + (d.noComprar._religion ? "" : " checked") + "> Religión (mejoras)</label>";
     if (conocido("spaceMission")) cuales += '<label title="Misiones y edificios del espacio que no consumen nada"><input type="checkbox" data-x="_espacio"' + (d.noComprar._espacio ? "" : " checked") + "> Espacio</label>";
     h += det("compra", "Modo edificios: qué compra", cuales, false, "", "Desmarca lo que no quieres que compre el modo edificios. Tus metas y la cola no cambian");
-    h += det("bitacora", "Bitácora", (d.ultimaVuelta && !d.vuelta ? "<button data-a='vueltaVer' style='margin-bottom:4px'>Ver mi última ausencia</button>" : "") + "<div id='kgP_log' style='font-size:11px;color:#d1d1d6;max-height:260px;overflow:auto;overscroll-behavior:contain'>" + (d.log.join("<br>") || "—") + "</div>", false);
+    h += det("bitacora", "Bitácora", abiertos.bitacora ? htmlBitacora() : "", false);
     h = h.slice(0, secciones) + '<div class="card lista">' + h.slice(secciones) + "</div>";
     if (h === ultimoHtml) return; // nada cambió: no se redibuja (el tooltip abierto no parpadea)
     ultimoHtml = h;
@@ -3154,56 +3157,119 @@
   caja.addEventListener("toggle", function (e) {
     var k = e.target.getAttribute && e.target.getAttribute("data-det"); if (!k) return;
     var antes = abiertos[k]; abiertos[k] = e.target.open;
-    if (((k === "estado" && antes === false) || (k === "ausencia" && !antes)) && e.target.open) setTimeout(pintar, 0); // se arman recién al abrirlos
+    if (((k === "estado" && antes === false) || ((k === "ausencia" || k === "bitacora") && !antes)) && e.target.open) setTimeout(pintar, 0); // se arman recién al abrirlos
   }, true);
   var ultimoHtml = "";
   // al volver después de AUSENCIA_SEG sin mouse ni teclado: qué se hizo (se cierra con la ✕; se reabre desde la bitácora).
   // Cuenta la inactividad y no la pestaña oculta: también si estaba en otra ventana o lejos de la computadora
-  var COMPRA = /^(Compré|Oportunidad: compré|Fe: compré|Unicornios: compré) /;
-  function textoGanado(gana) { return Object.keys(gana).filter(function (r) { return gana[r] > 1e-6; }).map(function (r) { return "+" + num(gana[r]) + " " + titulo(r); }).join(", "); }
+  function textoGanado(gana) { return Object.keys(gana || {}).filter(function (r) { return gana[r] > 1e-6; }).map(function (r) { return "+" + num(gana[r]) + " " + titulo(r); }).join(", "); }
   function textoEvento(e) {
-    if (e.raza) return e.n + " tratos con " + e.raza + (textoGanado(e.gana) ? ": " + textoGanado(e.gana) : "");
+    if (e.raza) return "Comercié " + e.n + (e.n === 1 ? " vez" : " veces") + " con " + e.raza + ": " + (textoGanado(e.gana) || "nada");
     return e.x.replace(/ ×\d+$/, "") + (e.n > 1 ? " ×" + e.n : "");
   }
-  function resumenAusencia(desde, anduvo, cazas) {
-    var ev = d.eventos.filter(function (e) { return e.t >= desde; }), seg = (Date.now() - desde) / 1000, l = [];
-    var grupo = function (nombre, re, limpiar) {
-      var x = ev.filter(function (e) { return !e.raza && re.test(e.x); }).map(function (e) { return (limpiar ? limpiar(e.x) : e.x) + (e.n > 1 ? " ×" + e.n : ""); });
-      if (x.length) l.push(nombre + ": " + x.slice(-6).join(" · ") + (x.length > 6 ? " · y " + (x.length - 6) + " más" : ""));
-    };
-    grupo("Metas cumplidas", /^¡Meta cumplida: /, function (t) { return t.replace(/^¡Meta cumplida: /, "").replace(/!.*$/, ""); });
-    grupo("Compras", COMPRA, function (t) { return t.replace(COMPRA, "").replace(/ con lo que sobraba$/, " (sobraba)"); });
-    grupo("Embassies", /^Embassy con /, function (t) { return t.replace(/^Embassy con /, "").replace(/ \(.*$/, ""); });
-    var razas = {};
+  function cuandoFue(t) {
+    var f = new Date(t);
+    return (f.toDateString() === new Date().toDateString() ? "" : f.getDate() + "/" + (f.getMonth() + 1) + " ") + hora(t);
+  }
+  // junta las iguales del mismo tramo (entre "Te fuiste" y "Volviste") separadas por menos de 30 min; la más nueva primero
+  function agrupar(ev) {
+    var out = [], ultimo = {};
     ev.forEach(function (e) {
+      if (e.c === "sep") { ultimo = {}; out.push(e); return; }
+      var g = ultimo[e.k];
+      if (g && e.t - g.t <= 1800000) { g.t = e.t; g.n += e.n; g.x = e.x; if (e.raza) g.gana = unirGana(g.gana, e.gana); }
+      else out.push(ultimo[e.k] = Object.assign({}, e, { t0: e.t0 || e.t }));
+    });
+    return out.sort(function (a, b) { return b.t - a.t; });
+  }
+  function lineaBitacora(e) {
+    if (e.c === "sep") return "<div class='tenue' style='text-align:center;margin:3px 0'>── " + attr(e.x) + " " + cuandoFue(e.t) + " ──</div>";
+    var cat = e.c || categoria(e.x, e), color = cat === "aviso" ? "#ff6961" : cat === "meta" ? "#30d158" : "#d1d1d6";
+    var desde = e.t0 && hora(e.t0) !== hora(e.t) ? cuandoFue(e.t0) + "–" + hora(e.t) : cuandoFue(e.t);
+    return "<div style='color:" + color + ";margin-top:2px'><span style='color:#aeaeb2'>" + desde + "</span> " + attr(textoEvento(e)) + "</div>";
+  }
+  var FILTROS = [["meta", "Metas"], ["compra", "Compras"], ["trato", "Tratos"], ["edificio", "Líder y edificios"], ["aviso", "Avisos"], ["otro", "Otros"]];
+  function htmlBitacora() {
+    var caja0 = function (x) { return "<div id='kgP_log' style='font-size:13px;color:#d1d1d6;max-height:300px;overflow:auto;overscroll-behavior:contain'>" + (x || "—") + "</div>"; };
+    var aus = d.ausencias.length ? "<div style='display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:4px'><span class='tenue'>Ausencias:</span>" + d.ausencias.map(function (a, i) {
+      return "<button data-a='vueltaVer' data-i='" + i + "' style='font-size:13px'>" + cuandoFue(a.cuando) + " · " + a.fuera + "</button>";
+    }).join("") + "</div>" : "";
+    try {
+      if (!d.eventos.length) return aus + caja0((d.log || []).map(attr).join("<br>"));
+      var cat = function (e) { return e.c || categoria(e.x, e); };
+      var cuantos = {}; d.eventos.forEach(function (e) { if (e.c !== "sep") cuantos[cat(e)] = (cuantos[cat(e)] || 0) + 1; });
+      var f = d.filtro && cuantos[d.filtro] ? d.filtro : "";
+      var botones = [["", "Todo"]].concat(FILTROS.filter(function (x) { return cuantos[x[0]]; })).map(function (x) {
+        return "<button data-a='filtro' data-i='" + x[0] + "' aria-pressed='" + (f === x[0]) + "' style='font-size:13px" + (f === x[0] ? ";background:#0a84ff" : "") + "'>" + x[1] + "</button>";
+      }).join("");
+      var lista = agrupar(f ? d.eventos.filter(function (e) { return e.c === "sep" || cat(e) === f; }) : d.eventos).slice(0, 200);
+      return aus + "<div style='display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px'>" + botones + "</div>" + caja0(lista.map(lineaBitacora).join(""));
+    } catch (er) {
+      callado(er); return aus + caja0(d.eventos.slice(-60).reverse().map(function (e) { return attr(e.x); }).join("<br>"));
+    }
+  }
+  function resumenAusencia(desde, anduvo) {
+    var ev = d.eventos.filter(function (e) { return e.c !== "sep" && e.t >= desde; }), seg = (Date.now() - desde) / 1000, l = [];
+    var de = function (cat) { return ev.filter(function (e) { return (e.c || categoria(e.x, e)) === cat; }); };
+    var junta = function (nombre, lista) { if (lista.length) l.push(nombre + ": " + lista.slice(0, 6).join(" · ") + (lista.length > 6 ? " · y " + (lista.length - 6) + " más" : "")); };
+    if (metaAccion && d.plan && d.plan.label === metaAccion.label) {
+      var ahora = restante(d.plan);
+      if (isFinite(ahora) && isFinite(metaAccion.falta)) l.push(d.plan.label + ": faltaban ~" + tiempo(Math.max(1, metaAccion.falta)) + ", ahora ~" + tiempo(Math.max(1, ahora)));
+    }
+    junta("Metas cumplidas", de("meta").map(function (e) { return e.x.replace(/^✓ /, ""); }));
+    var compras = {}, total = 0;
+    de("compra").forEach(function (e) {
+      var n = e.x.replace(/^(Compré|Oportunidad: compré|Fe: compré|Unicornios: compré) /, "").replace(/^Embassy con (.*?) \(.*$/, "embassy con $1")
+        .replace(/ con lo que sobraba$/, "").replace(/ \([^()]*\)$/, "");
+      compras[n] = (compras[n] || 0) + e.n; total += e.n;
+    });
+    junta("Compras (" + total + ")", Object.keys(compras).sort(function (a, b) { return compras[b] - compras[a]; }).map(function (n) { return n + (compras[n] > 1 ? " ×" + compras[n] : ""); }));
+    var razas = {};
+    de("trato").forEach(function (e) {
       if (!e.raza) return;
       var x = razas[e.raza] || (razas[e.raza] = { n: 0, gana: {} });
-      x.n += e.n; Object.keys(e.gana).forEach(function (r) { x.gana[r] = (x.gana[r] || 0) + e.gana[r]; });
+      x.n += e.n; x.gana = unirGana(x.gana, e.gana);
     });
-    Object.keys(razas).forEach(function (n) {
-      var t = textoGanado(razas[n].gana);
-      l.push(razas[n].n + " tratos con " + n + (t ? ": " + t : ""));
-    });
-    grupo("Festivales", /^Festival: (?!ya |uno )/, function (t) { return t.replace(/^Festival: /, ""); });
-    grupo("Líder y edificios", /^(Líder nuevo|Ascendí|Apagué|Apagaste|Encendí|Encendiste|Exploradores|Unicornios: sacrifiqué|Fabriqué barcos)/);
-    grupo("Avisos", /^(⚠|Error|No pude|Faltan|Cola: error|Edificios: error)/);
+    Object.keys(razas).forEach(function (n) { l.push(razas[n].n + " tratos con " + n + (textoGanado(razas[n].gana) ? ": " + textoGanado(razas[n].gana) : "")); });
+    junta("Festivales", ev.filter(function (e) { return /^Festival: (?!ya |uno )/.test(e.x); }).map(function (e) { return e.x.replace(/^Festival: /, ""); }));
+    junta("Líder y edificios", de("edificio").map(textoEvento));
+    var antes = totAccion || d.tot;
+    junta("Fabricado", (game.workshop.crafts || []).map(function (x) { return { n: x.name, v: (d.tot[x.name] || 0) - (antes[x.name] || 0) }; })
+      .filter(function (x) { return x.v > 0.5; }).map(function (x) { return "+" + num(x.v) + " " + titulo(x.n); }));
+    var cazas = Math.round((d.tot.cazas || 0) - (antes.cazas || 0));
     if (cazas > 0) l.push("Cazas: " + cazas);
     if (!l.length) l.push("Sin compras ni tratos");
     if (d.plan) l.push("Ahora: " + d.plan.label + (d.ejecutando && !d.pausa ? "" : " (detenido)"));
-    if (d.atasco && d.ejecutando) l.push(sinHtml(d.atasco));
     if (anduvo < seg * 0.8) l.push("El planificador solo anduvo ~" + tiempo(anduvo) + " de " + tiempo(seg) + " (el navegador lo frena en segundo plano)");
-    return { titulo: "Mientras no estabas (" + tiempo(seg) + ")", texto: l.join("\n"),
-      detalle: ev.slice().reverse().map(function (e) { return hora(e.t) + " " + textoEvento(e); }) };
+    var avisos = de("aviso").map(textoEvento);
+    if (d.atasco && d.ejecutando) avisos.push(sinHtml(d.atasco));
+    return { titulo: "Mientras no estabas (" + tiempo(seg) + ")", cuando: Date.now(), fuera: tiempo(seg), avisos: avisos.slice(-6), texto: l.join("\n"),
+      detalle: agrupar(ev).slice(0, 100).map(function (e) { return cuandoFue(e.t) + " " + textoEvento(e); }) };
+  }
+  // marca en la bitácora cuándo se fue y cuándo volvió (solo si en el medio pasó algo)
+  function marcarAusencia(desde, fuera) {
+    var ev = d.eventos, i = ev.length;
+    while (i > 0 && ev[i - 1].t >= desde) i--;
+    if (i === ev.length) return;
+    ev.splice(i, 0, { t: desde, x: "Te fuiste", k: "sep", n: 1, c: "sep" });
+    ev.push({ t: Date.now(), x: "Volviste (fuera " + fuera + "),", k: "sep", n: 1, c: "sep" });
   }
   function volvio() {
     var ahora = Date.now();
     if (ahora - ultimaAccion >= A.AUSENCIA_SEG * 1000) {
-      var cazas = Math.round((d.tot.cazas || 0) - ((totAccion || d.tot).cazas || 0));
-      d.vuelta = d.ultimaVuelta = resumenAusencia(ultimaAccion, segundos - segAccion, cazas);
-      ultimaAccion = ahora; totAccionT = 0; pintar();
+      var desde = ultimaAccion;
+      try {
+        var r = resumenAusencia(desde, segundos - segAccion);
+        marcarAusencia(desde, r.fuera);
+        d.vuelta = r; d.ausencias = [r].concat(d.ausencias).slice(0, 3);
+      } catch (er) { callado(er); }
+      ultimaAccion = ahora; totAccionT = 0; guardar(); pintar();
     }
     ultimaAccion = ahora; segAccion = segundos;
-    if (ahora - totAccionT > 5000) { totAccion = Object.assign({}, d.tot); totAccionT = ahora; }
+    if (ahora - totAccionT > 5000) {
+      totAccion = Object.assign({}, d.tot); totAccionT = ahora;
+      try { metaAccion = d.plan && d.plan.sim ? { label: d.plan.label, falta: restante(d.plan) } : null; } catch (er2) { callado(er2); }
+    }
   }
   function alCambiarVista() { if (!document.hidden) volvio(); }
   var ACCIONES = ["mousemove", "mousedown", "keydown", "wheel", "touchstart"];
@@ -3347,7 +3413,6 @@
     if (!(d.plan && d.plan.deCola && d.plan.type === c0.type && d.plan.name === c0.name && Date.now() - (d.plan.calculadoEn || 0) < 60000)) await calcularCola();
     if (!d.plan || !d.colaActiva) return;
     d.ejecutando = true; ultimoReparto = -999; if (!d.plan.inicio) empezarCronometro();
-    anotar("Cola en marcha: " + d.cola.map(function (c) { return c.label; }).join(" → "));
   }
   function detener() {
     var habia = d.ejecutando || d.colaActiva || d.modoEdificios;
@@ -3380,13 +3445,12 @@
   async function siguienteDeCola() {
     if (colaIniciando) return; colaIniciando = true;
     try {
-      while (d.cola.length && yaHecha(d.cola[0])) { anotar("Cola: " + d.cola[0].label + " ya estaba hecha"); d.cola.shift(); }
-      if (!d.cola.length) { d.colaActiva = false; anotar("Cola terminada"); return; }
+      while (d.cola.length && yaHecha(d.cola[0])) { anotar("✓ " + d.cola[0].label + " (ya estaba hecha)", "meta|" + Date.now()); d.cola.shift(); }
+      if (!d.cola.length) { d.colaActiva = false; return; }
       var c0 = d.cola[0];
       if (!(d.plan && d.plan.deCola && d.plan.type === c0.type && d.plan.name === c0.name)) await calcularCola();
       if (!d.plan || !d.colaActiva) return;
       d.plan.deCola = true; d.ejecutando = true; d.pausa = false; ultimoReparto = -999; if (!d.plan.inicio) empezarCronometro();
-      anotar("Cola: voy por " + d.plan.label + " (" + tiempoPlan(d.plan.sim) + ")" + (d.cola[1] ? "; después " + d.cola[1].label : ""));
       guardar();
     } finally { colaIniciando = false; }
   }
@@ -3398,7 +3462,8 @@
       if (a === "x") { encenderLoMio("cerraste el panel"); guardar(); clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); quitarEscuchas(window.__kgPlanVista); return; }
       if (a === "ocultarAviso") { var bt = e.target.closest("[data-a]"); (d.avisosOcultos = d.avisosOcultos || {})[bt.getAttribute("data-i")] = true; guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "vueltaOk") { d.vuelta = null; pintar(); return; }
-      if (a === "vueltaVer") { d.vuelta = d.ultimaVuelta; pintar(); caja.scrollTop = 0; return; }
+      if (a === "vueltaVer") { d.vuelta = d.ausencias[i]; pintar(); caja.scrollTop = 0; return; }
+      if (a === "filtro") { d.filtro = e.target.getAttribute("data-i"); pintar(); return; }
       if (a === "esquina") { d.esquina = e.target.getAttribute("data-e"); ponerEsquina(); guardar(); pintar(); return; }
       var cambioCola = false;
       if (a === "juntar") { await empezarJuntar(document.getElementById("kgP_rec").value); guardar(); vista = pintarPlan(); pintar(); return; }
@@ -3406,7 +3471,7 @@
         var v2 = document.getElementById("kgP_meta").value.split("|"), lab = etiqueta(v2[0], v2[1]);
         if (v2[0] !== "buildings" && d.cola.some(function (c) { return c.type === v2[0] && c.name === v2[1]; })) anotar(lab + " ya está en la cola");
         else {
-          d.cola.push({ type: v2[0], name: v2[1], label: lab }); anotar("Cola: agregué " + lab); cambioCola = !juntando();
+          d.cola.push({ type: v2[0], name: v2[1], label: lab }); cambioCola = !juntando();
           if (juntando()) anotar("Sigo juntando " + titulo(juntando()) + ": la cola empieza cuando presiones Detener y Empezar");
           if ((d.plan && d.plan.auto) || (!d.plan && d.modoEdificios)) { // el modo edificios en marcha le cede el paso a la cola
             var corria = d.ejecutando || d.modoEdificios; if (d.plan) d.plan = null; d.ejecutando = false; d.modoEdificios = false; d.soloCasas = false;
@@ -3579,7 +3644,7 @@
       calculando = true;
       elegirInvestigacion().then(function (el) {
         // mientras calculaba pudo agregar algo o detener
-        if (el && !d.cola.length && !d.elegirParado && !d.pausa) { d.cola.push({ type: el.type, name: el.name, label: el.label }); d.plan = null; d.ejecutando = false; d.modoEdificios = false; d.colaActiva = true; anotar("Elegí solo: " + el.label); }
+        if (el && !d.cola.length && !d.elegirParado && !d.pausa) { d.cola.push({ type: el.type, name: el.name, label: el.label, solo: true }); d.plan = null; d.ejecutando = false; d.modoEdificios = false; d.colaActiva = true; }
       }).catch(function (e) { console.error("[Planificador elegir]", e); }).then(function () { calculando = false; });
       return;
     }
