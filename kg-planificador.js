@@ -68,7 +68,7 @@
   var ultimaAccion = Date.now(), segAccion = 0, totAccion = Object.assign({}, d.tot), totAccionT = 0, metaAccion = null; // la última vez que ella tocó mouse o teclado
   function guardar() {
     try {
-      localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.eventos.length ? [] : d.log.slice(0, 40), eventos: d.eventos.slice(-1000), ausencias: d.ausencias, tot: d.tot, totDesde: d.totDesde,
+      localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 150), eventos: d.eventos.slice(-1000), ausencias: d.ausencias, tot: d.tot, totDesde: d.totDesde,
         cola: d.cola, colaActiva: !!d.colaActiva,
         meta: d.plan ? { type: d.plan.type, name: d.plan.name, auto: !!d.plan.auto, deCola: !!d.plan.deCola, metaHecha: !!d.plan.metaHecha, inicio: d.plan.inicio, estimado: d.plan.estimado, pausado: d.plan.pausado, pausaDesde: d.plan.pausaDesde, hechos: (d.plan.hechos || []).slice(-10) } : null,
         ejecutando: d.ejecutando, pausa: d.pausa, modoEdificios: !!d.modoEdificios, historial: d.historial.slice(0, 10), apagados: d.apagadosMano || {}, noComprar: d.noComprar || {}, soloCasas: !!d.soloCasas, corr: d.corr || {}, elegirParado: !!d.elegirParado, apagadosScript: d.apagadosScript || {}, esquina: d.esquina }));
@@ -2052,7 +2052,7 @@
   function progresoPaso(p, margen) {
     var av = avancePaso(p), tot = av.length ? av.reduce(function (s, x) { return s + x.pct; }, 0) / av.length : 1, ea = d.etapaActual;
     var tipAv = av.map(function (x) { return titulo(x.r) + ": " + Math.round(x.pct * 100) + " %" + (x.falta > 0 ? " (faltan " + num(x.falta) + ")" : ""); }).join("\n") +
-      (p.type === "trade" ? "\nFaltan " + p.k + " tratos" : p.type === "ship" ? "\nFaltan " + p.veces + " fabricaciones" : "") +
+      (p.type === "trade" ? "\nFaltan " + p.k + " tratos (la barra es de la tanda actual)" : p.type === "ship" ? "\nFaltan " + p.veces + " fabricaciones" : "") +
       (ea && ea.job ? "\nTodos los libres a " + (JT[ea.job] || ea.job) + (ea.recurso ? ", juntando " + titulo(ea.recurso) : "") : "");
     return "<div title=\"" + attr(tipAv) + "\" style='font-size:13.5px;margin-left:" + margen + "px;cursor:help;color:#d1d1d6'>" + barra(tot) + Math.round(tot * 100) + " %" +
       (ea && ea.job ? " · " + (JT[ea.job] || ea.job) + (ea.recurso ? " (" + titulo(ea.recurso) + ")" : "") : "") + "</div>";
@@ -3195,7 +3195,8 @@
       return "<button data-a='vueltaVer' data-i='" + i + "' style='font-size:13px'>" + cuandoFue(a.cuando) + " · " + a.fuera + "</button>";
     }).join("") + "</div>" : "";
     try {
-      if (!d.eventos.length) return aus + caja0((d.log || []).map(attr).join("<br>"));
+      var viejo = d.log.length ? det("logViejo", "Bitácora anterior (" + d.log.length + ")", "<div style='font-size:13px;color:#d1d1d6;max-height:200px;overflow:auto'>" + d.log.map(attr).join("<br>") + "</div>", false) : "";
+      if (!d.eventos.length) return aus + caja0("") + viejo;
       var cat = function (e) { return e.c || categoria(e.x, e); };
       var cuantos = {}; d.eventos.forEach(function (e) { if (e.c !== "sep") cuantos[cat(e)] = (cuantos[cat(e)] || 0) + 1; });
       var f = d.filtro && cuantos[d.filtro] ? d.filtro : "";
@@ -3203,7 +3204,7 @@
         return "<button data-a='filtro' data-i='" + x[0] + "' aria-pressed='" + (f === x[0]) + "' style='font-size:13px" + (f === x[0] ? ";background:#0a84ff" : "") + "'>" + x[1] + "</button>";
       }).join("");
       var lista = agrupar(f ? d.eventos.filter(function (e) { return e.c === "sep" || cat(e) === f; }) : d.eventos).slice(0, 200);
-      return aus + "<div style='display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px'>" + botones + "</div>" + caja0(lista.map(lineaBitacora).join(""));
+      return aus + "<div style='display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px'>" + botones + "</div>" + caja0(lista.map(lineaBitacora).join("")) + viejo;
     } catch (er) {
       callado(er); return aus + caja0(d.eventos.slice(-60).reverse().map(function (e) { return attr(e.x); }).join("<br>"));
     }
