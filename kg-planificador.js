@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 sin recursos perdidos 2"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 pestana activa"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -51,7 +51,7 @@
     try { var g = JSON.parse(localStorage.getItem(CLAVE) || "{}"); d.on = g.on; d.log = g.log; d.eventos = g.eventos; d.ausencias = g.ausencias; d.tot = g.tot; d.totDesde = g.totDesde; d.modoEdificios = g.modoEdificios; d.historial = g.historial; d.apagadosMano = g.apagados || {}; d.noComprar = g.noComprar; d.corr = g.corr; d.elegirParado = g.elegirParado; d.soloCasas = g.soloCasas; d.apagadosScript = g.apagadosScript; d.esquina = g.esquina; d.barrasChicas = !!g.barrasChicas; d.cola = g.cola || []; d.fondo = g.fondo || []; d.colaActiva = !!g.colaActiva; if (g.meta && g.ejecutando) retomar = g; } catch (e) { callado(e); }
   }
   d.on = Object.assign({ recolectar: true, cielo: true, refinar: true, cazar: true, manuscript: true, steel: true, bsp: true, fe: true, unicornios: true,
-    festival: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, apagar: true, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
+    festival: true, pestana: true, oportunidad: true, escasos: true, edificios: true, lider: true, mantenerSiempre: false, polucion: true, verde: true, aprender: true, paralelo: false, elegir: false, apagar: true, explorar: true, equipo: true }, d.on || {}); // las opciones nuevas vienen encendidas
   d.log = (d.log || []).filter(function (x) { return !/Reparto: |Plan calculado/.test(x); }); // ya no se anotan
   d.eventos = d.eventos || []; // la bitácora: todo lo anotado, con fecha (d.log es la de versiones anteriores)
   d.ausencias = d.ausencias || []; // los resúmenes de las últimas 3 ausencias
@@ -2267,6 +2267,7 @@
     // si toca festival, la culture se junta para él (los manuscripts esperan)
     if (segundos % 10 === 0) { fursHist.push(R("furs").value); if (fursHist.length > 31) fursHist.shift(); }
     if (d.on.manuscript && lleno("culture", A.CULTURA_PCT) && !fest) gastarCultura(resF);
+    if (segundos % 10 === 6) pestanaOn();
     if (d.fondo.length && segundos % 5 === 1) metaFondo(res);
     if (segundos % 2 === 0 && (!d.consejoRel || Date.now() - d.consejoRel.t > CONSEJO_REL_SEG * 1000 || d.consejoRel.tier !== game.religion.transcendenceTier || d.consejoRel.ratio !== game.religion.faithRatio)) refrescarConsejoRel(); // también al instante si hiciste Transcend o Adore
     var resO = d.fondo.length ? reservaFondo(res) : res;
@@ -2972,6 +2973,7 @@
     ["festival", "Festivales", "Desde Drama. Con un plan en marcha: simula la cola entera con y sin un festival ahora (contando lo que tardan los gatitos en juntar 1500 catpower, 5000 culture y 2500 parchment, y la producción extra durante el año que dura). Si la cola termina antes, agrega el paso \"Festival\" al principio; si no, vuelve a revisar cada 10 min. Sin plan: si sube la producción al menos 5 %."],
     ["oportunidad", "Oportunidad", "Mejoras del workshop e investigaciones con lo que sobra: recursos casi llenos o precio chico. Nunca toca lo que reserva el plan; las investigaciones tampoco lo que piden las metas de la cola."],
     ["apagar", "Apagar si acelera", "Cada 2 min: apaga un edificio que consume si así la meta llega al menos 1 min y 3 % antes, y lo enciende cuando ya no hace falta. Nunca los Smelters ni lo que apagas tú."],
+    ["pestana", "Mantener la pestaña activa", "Reproduce un sonido inaudible y mantiene un bloqueo para que el navegador no congele ni descargue esta pestaña cuando no la miras. Empieza con tu primer clic en el juego."],
     ["explorar", "Explorar", "Envía exploradores (1000 de catpower) cuando queda alguna raza por descubrir."],
     ["equipo", "Equipo", "Cambia de líder solo si con otro la meta llega al menos 5 min y 3 % antes, y, con el gold al tope, asciende a otros."],
     ["lider", "Ascender al líder", "Sube de rango al líder cuando hay gold libre (25 × rango siguiente) y le alcanza la experiencia."],
@@ -3044,6 +3046,7 @@
     } catch (e) { callado(e); }
     var z = zebras();
     if (z) h.push("Zebras: éxito " + Math.round(z.exito * 100) + " %, ~" + num(z.ti) + " titanium por trato");
+    if (d.on.pestana && pestana.ctx && pestana.ctx.state !== "running") h.push("Pestaña: haz un clic en el juego para que el sonido inaudible la mantenga activa");
     if (d.consejoRel && d.consejoRel.lineas.length) h.push("<b>Religión</b> (cada 10 min):<br>" + d.consejoRel.lineas.join("<br>"));
     return h.join("<br>");
   }
@@ -3243,7 +3246,7 @@
       guardar();
     }
   });
-  caja.addEventListener("change", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-k"); if (k) { d.on[k] = e.target.checked; if (k === "elegir") d.elegirParado = false; guardar(); } });
+  caja.addEventListener("change", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-k"); if (k) { d.on[k] = e.target.checked; if (k === "elegir") d.elegirParado = false; if (k === "pestana") pestanaOn(); guardar(); } });
   // el panel se redibuja cada 2 s: recordar qué secciones dejó abiertas ("toggle" no sube, por eso se escucha en captura)
   caja.addEventListener("toggle", function (e) {
     var k = e.target.getAttribute && e.target.getAttribute("data-det"); if (!k) return;
@@ -3364,6 +3367,39 @@
     }
   }
   function alCambiarVista() { if (!document.hidden) volvio(); }
+  // ---------- mantener la pestaña activa: que el navegador no la congele ni la descargue ----------
+  // Un audio casi mudo (el navegador no frena ni descarga las pestañas que suenan) y un Web Lock que se queda tomado
+  // (tampoco las congela). El audio arranca con el primer clic en la página (los navegadores no dejan antes).
+  var pestana = window.__kgPestana;
+  if (pestana && pestana.apagar) pestana.apagar(); // versión anterior del planificador
+  pestana = window.__kgPestana = {};
+  function pestanaApagar() {
+    try { if (pestana.osc) pestana.osc.stop(); } catch (e) { callado(e); }
+    try { if (pestana.ctx) pestana.ctx.close(); } catch (e) { callado(e); }
+    try { if (pestana.lockFin) pestana.lockFin(); } catch (e) { callado(e); }
+    ["mousedown", "keydown", "touchstart"].forEach(function (n) { document.removeEventListener(n, pestanaOn, true); });
+    pestana.osc = pestana.ctx = pestana.lockFin = null; pestana.lock = false;
+  }
+  pestana.apagar = pestanaApagar;
+  function pestanaOn() {
+    if (!d.on.pestana) { if (pestana.ctx || pestana.lock) pestanaApagar(); return; }
+    try {
+      if (!pestana.ctx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          pestana.ctx = new AC(); pestana.osc = pestana.ctx.createOscillator();
+          var g = pestana.ctx.createGain(); g.gain.value = 0.0002; pestana.osc.frequency.value = 30; // inaudible: 30 Hz casi sin volumen
+          pestana.osc.connect(g); g.connect(pestana.ctx.destination); pestana.osc.start();
+          ["mousedown", "keydown", "touchstart"].forEach(function (n) { document.addEventListener(n, pestanaOn, true); });
+        }
+      }
+      if (pestana.ctx && pestana.ctx.state === "suspended") pestana.ctx.resume();
+      if (!pestana.lock && navigator.locks && navigator.locks.request) {
+        pestana.lock = true;
+        navigator.locks.request("kg-planificador-pestana", function () { return new Promise(function (ok) { pestana.lockFin = ok; }); }).catch(callado);
+      }
+    } catch (e) { callado(e); }
+  }
   var ACCIONES = ["mousemove", "mousedown", "keydown", "wheel", "touchstart"];
   function quitarEscuchas(f) {
     if (!f) return;
@@ -3559,7 +3595,7 @@
     var a = e.target.getAttribute && e.target.getAttribute("data-a"); if (!a || calculando) return;
     var i = +(e.target.getAttribute("data-i") || 0);
     try {
-      if (a === "x") { encenderLoMio("cerraste el panel"); guardar(); clearInterval(timer); clearInterval(timerRecolectar); caja.remove(); css.remove(); quitarEscuchas(window.__kgPlanVista); return; }
+      if (a === "x") { encenderLoMio("cerraste el panel"); guardar(); clearInterval(timer); clearInterval(timerRecolectar); pestanaApagar(); caja.remove(); css.remove(); quitarEscuchas(window.__kgPlanVista); return; }
       if (a === "barras") { d.barrasChicas = !d.barrasChicas; guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "ocultarAviso") { var bt = e.target.closest("[data-a]"); (d.avisosOcultos = d.avisosOcultos || {})[bt.getAttribute("data-i")] = true; guardar(); vista = pintarPlan(); pintar(); return; }
       if (a === "vueltaOk") { d.vuelta = null; pintar(); return; }
