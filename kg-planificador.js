@@ -64,7 +64,7 @@
   d.ejecutando = !!d.ejecutando;
   d.pausa = !!d.pausa;
   var actividad = 0, segundos = 0, ultimoReparto = -999, ultimoUnicornio = -999, infoUnicornio = "", calculando = false, abiertos = {}, ultimaBusqueda = -999, ultimaReestimacion = 0, ultimaEtapa = null;
-  var ultimaAccion = Date.now(), segAccion = 0, totAccion = null, totAccionT = 0; // la última vez que ella tocó mouse o teclado
+  var ultimaAccion = Date.now(), segAccion = 0, totAccion = Object.assign({}, d.tot), totAccionT = 0; // la última vez que ella tocó mouse o teclado
   function guardar() {
     try {
       localStorage.setItem(CLAVE, JSON.stringify({ on: d.on, log: d.log.slice(0, 150), eventos: d.eventos.slice(-300), tot: d.tot, totDesde: d.totDesde,
@@ -102,13 +102,13 @@
   // el mismo mensaje con otros números es "el mismo": se acumula en una línea (arriba, con ×N)
   function claveNota(t) { return t.replace(/^\d\d:\d\d /, "").replace(/ ×\d+$/, "").replace(/\d[\d.,]*( ?[KM]\b)?/g, "#"); }
   // además de la bitácora (que junta las líneas iguales), cada anotación va con su fecha para "mientras no estabas".
-  // Se juntan solo las seguidas o las de la misma ausencia, así no se mezcla lo de antes con lo nuevo
+  // Se juntan solo las de la misma ausencia, así no se mezcla lo de antes con lo nuevo
   function anotarEvento(txt, clave, extra) {
     var k = clave || claveNota(txt), ev = d.eventos, i = ev.length - 1;
     while (i >= 0 && ev[i].k !== k) i--;
     var e = { t: Date.now(), x: txt, k: k, n: 1 };
     if (extra) { e.raza = extra.raza; e.n = extra.n; e.gana = Object.assign({}, extra.gana); }
-    if (i >= 0 && (i === ev.length - 1 || ev[i].t >= ultimaAccion)) {
+    if (i >= 0 && ev[i].t >= ultimaAccion) {
       var v = ev.splice(i, 1)[0]; e.n += v.n || 1;
       if (e.gana) Object.keys(v.gana || {}).forEach(function (r) { e.gana[r] = (e.gana[r] || 0) + v.gana[r]; });
     }
@@ -2241,7 +2241,7 @@
     if (d.on.lider) ascenderLider(res); // antes que los tratos: el gold primero va al líder
     if (d.on.bsp && !pasoTrato) oroATitanio(res); // antes de cazar, para que quede catpower
     if (d.on.explorar && segundos % 10 === 3) explorar(res); // antes de cazar
-    if (d.on.equipo && segundos % 10 === 6) { elegirLider().catch(function (e) { console.error("[Planificador líder]", e); }); ascenderOtro(res); }
+    if (d.on.equipo && segundos % 10 === 6) { ascenderOtro(res); elegirLider().catch(function (e) { console.error("[Planificador líder]", e); }); }
     if (segundos % 120 === 40) revisarApagar().catch(function (e) { console.error("[Planificador apagar]", e); });
     if (d.on.cazar && juntando() !== "manpower" && (lleno("manpower", 0.99) || (necesitaCaza && d.ejecutando))) {
       var reservaCaza = A.RESERVA_CAZA + (pasoTrato ? (zebras() || { catpower: 50 }).catpower * Math.min(d.plan.pasos[0].k, 50) : 0);
@@ -2516,11 +2516,11 @@
     try {
       var porRasgo = {};
       v.sim.kittens.forEach(function (k) { var r = k.trait.name, m = porRasgo[r]; if (r !== "none" && (!m || k.rank > m.rank || (k.rank === m.rank && k.exp > m.exp))) porRasgo[r] = k; });
-      var antes = v.leader, st0 = stockAhora(), base = tiempoConLider(antes, st0), mejor = null;
+      var compras0 = d.tot.compras || 0, antes = v.leader, st0 = stockAhora(), base = tiempoConLider(antes, st0), mejor = null;
       var rasgos = Object.keys(porRasgo).filter(function (r) { return r !== antes.trait.name; });
       for (var i = 0; i < rasgos.length; i++) {
         await esperar();
-        if (!sigueIgual(P) || v.leader !== antes) { metaDeLider = null; return; }
+        if (!sigueIgual(P) || v.leader !== antes || metaDeLider !== clave || (d.tot.compras || 0) !== compras0) { metaDeLider = null; return; }
         var k = porRasgo[rasgos[i]]; if (v.sim.kittens.indexOf(k) < 0) continue;
         var t = tiempoConLider(k, st0);
         if (isFinite(t) && (!mejor || t < mejor.t)) mejor = { k: k, t: t };
@@ -2563,7 +2563,7 @@
     if (ensayando || calculando || d.pausa || d.plan.type === "juntar" || !d.plan.pasos.length) return;
     ensayando = true;
     try {
-      var P = d.plan, st0 = stockAhora(), base = segundosMeta(st0), min = Math.max(60, base * A.AYUDA_MIN_PCT), mejor = null;
+      var P = d.plan, compras0 = d.tot.compras || 0, paso0 = P.pasos[0], st0 = stockAhora(), base = segundosMeta(st0), min = Math.max(60, base * A.AYUDA_MIN_PCT), mejor = null;
       var puede = function (b) {
         if (b.name === "smelter" || !b.val || typeof b.on !== "number" || (d.apagadosMano || {})[b.name]) return false;
         return !!d.apagadosScript[b.name] || (!!b.on && consumeAlgo(b) && Date.now() - ((d.encendidoPorElla || {})[b.name] || 0) >= 3600000);
@@ -2571,7 +2571,7 @@
       var lista = game.bld.buildingsData.filter(puede);
       for (var i = 0; i < lista.length; i++) {
         await esperar();
-        if (!sigueIgual(P) || !P.pasos.length) return;
+        if (!sigueIgual(P) || P.pasos[0] !== paso0 || (d.tot.compras || 0) !== compras0) return; // avanzó: las cuentas ya no se comparan
         var b = lista[i]; if (!puede(b)) continue; // pudo cambiar mientras respiraba
         var mio = d.apagadosScript[b.name], antes = b.on, t;
         try { b.on = mio ? b.val : 0; game.updateCaches(); verBld++; t = segundosMeta(st0); }
@@ -3158,7 +3158,11 @@
   // al volver después de AUSENCIA_SEG sin mouse ni teclado: qué se hizo (se cierra con la ✕; se reabre desde la bitácora).
   // Cuenta la inactividad y no la pestaña oculta: también si estaba en otra ventana o lejos de la computadora
   var COMPRA = /^(Compré|Oportunidad: compré|Fe: compré|Unicornios: compré) /;
-  function textoEvento(e) { return e.x.replace(/ ×\d+$/, "") + (!e.raza && e.n > 1 ? " ×" + e.n : ""); }
+  function textoGanado(gana) { return Object.keys(gana).filter(function (r) { return gana[r] > 1e-6; }).map(function (r) { return "+" + num(gana[r]) + " " + titulo(r); }).join(", "); }
+  function textoEvento(e) {
+    if (e.raza) return e.n + " tratos con " + e.raza + (textoGanado(e.gana) ? ": " + textoGanado(e.gana) : "");
+    return e.x.replace(/ ×\d+$/, "") + (e.n > 1 ? " ×" + e.n : "");
+  }
   function resumenAusencia(desde, anduvo, cazas) {
     var ev = d.eventos.filter(function (e) { return e.t >= desde; }), seg = (Date.now() - desde) / 1000, l = [];
     var grupo = function (nombre, re, limpiar) {
@@ -3175,7 +3179,7 @@
       x.n += e.n; Object.keys(e.gana).forEach(function (r) { x.gana[r] = (x.gana[r] || 0) + e.gana[r]; });
     });
     Object.keys(razas).forEach(function (n) {
-      var g = razas[n].gana, t = Object.keys(g).filter(function (r) { return g[r] > 1e-6; }).map(function (r) { return "+" + num(g[r]) + " " + titulo(r); }).join(", ");
+      var t = textoGanado(razas[n].gana);
       l.push(razas[n].n + " tratos con " + n + (t ? ": " + t : ""));
     });
     grupo("Líder y edificios", /^(Líder nuevo|Ascendí|Apagué|Apagaste|Encendí|Encendiste|Exploradores|Unicornios: sacrifiqué|Fabriqué barcos)/);
