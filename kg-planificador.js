@@ -41,7 +41,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 calculo en segundo plano"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-11 calculo mas rapido"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -852,7 +852,10 @@
         items.slice(k).forEach(function (x) { x.p.forEach(function (y) { if (esFab(y.name)) resRaw[y.name] = (resRaw[y.name] || 0) + y.val; }); });
         est.z = zebras((st.ship || 0) - est.barcos0);
       }
-      if (alloc === null || t - ultPol >= SIM_REPARTO_SEG) {
+      // lejos en el futuro se avanza a pasos más largos (pasadas las 2 h, t/120): una meta que no se alcanza en 7 días
+      // costaba ~10.000 repartos y varios segundos; las primeras 2 h se calculan igual que siempre
+      var paso = Math.max(SIM_REPARTO_SEG, t / 120);
+      if (alloc === null || t - ultPol >= paso) {
         // el reparto apunta a la compra que sigue (lo que tiene tope no se puede juntar por adelantado)
         var pPol = items[k].p, mpDef = Math.max(0, mpPide(items[k]) - mp);
         if (mpDef > 0) pPol = pPol.concat([{ name: "furs", val: (st.furs || 0) + mpDef / est.cz.costo * est.cz.furs }]); // falta catpower: hunters
@@ -886,7 +889,7 @@
       if (compro || k >= items.length) continue; // con la compra hecha, nuevo reparto antes de avanzar
       var nn = netos(M, rates, st, cap), net = nn.net;
       // ¿cuánto falta para el próximo evento?
-      var dt = Math.min(SIM_MAX_SALTO, SIM_REPARTO_SEG - (t - ultPol), limite - t);
+      var dt = Math.min(Math.max(SIM_MAX_SALTO, paso), paso - (t - ultPol), limite - t);
       var fa = faltante(sinCol(st, col), [items[k].p]), tAlc = 0;
       Object.keys(fa).forEach(function (r) { tAlc = Math.max(tAlc, (net[r] || 0) > 1e-9 ? fa[r] / net[r] : Infinity); });
       var mpR = mpRitmo(), mpN = mpPide(items[k]);
@@ -898,7 +901,8 @@
         if (v > 1e-9 && isFinite(cap[r]) && s < cap[r]) dt = Math.min(dt, (cap[r] - s) / v);
         if (v < -1e-9 && s > 1e-6) dt = Math.min(dt, s / -v);
       });
-      dt = Math.max(SIM_MIN_SALTO, dt);
+      // un recurso pegado a 0 o al tope obligaba a avanzar de 1 s en 1 s (21.000 vueltas para 6 h): el salto mínimo crece con t
+      dt = Math.max(SIM_MIN_SALTO, t / 600, dt);
       Object.keys(net).forEach(function (r) { st[r] = Math.max(0, Math.min(isFinite(cap[r]) ? cap[r] : Infinity, (st[r] || 0) + net[r] * dt)); });
       automaticosSim(st, cap, net, nn.sobra, dt, resRaw, col, t, est);
       mp = Math.min(mpCap, mp + mpR * dt);
