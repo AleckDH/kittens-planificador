@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-11 pestana activa"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-13 meta lista se compra ya"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -1107,6 +1107,7 @@
         var baseRates = prodActual(), feliz0 = game.village.happiness;
         game.bld.buildingsData.forEach(function (b) {
           if (!b.unlocked || sucios[b.name] || consumeSinSostener(b, M0, true)) return; // p. ej. un Magneto más con el oil bajando (en cualquier modo)
+          if ((d.apagadosMano || {})[b.name]) return; // lo apagó ella: no se compran más como ayuda
           var p = game.bld.getPrices(b.name, elegidos.filter(function (e) { return e.name === b.name; }).length);
           if (game.resPool.isStorageLimited(p)) return; // no cabe en tu almacenamiento (función del juego)
           var delta, feliz1 = feliz0;
@@ -1339,9 +1340,11 @@
       var r = res.name, cons = consumoPorSeg(r); if (!(cons > 0)) return;
       if (mejorJob(M, r)) return; // de esos se encargan los gatitos de mantenimiento
       var neto = (game.getResourcePerTick(r, true) || 0) * tps(); if (neto >= 0) return;
-      var mejor = null;
+      var mejor = null, apagadoPorElla = false;
       game.bld.buildingsData.forEach(function (b) {
         if (!b.unlocked || contamina(b.name)) return; // medioambiente: p. ej. Oil Wells; si solo hay contaminantes, se avisa
+        // lo que ella apagó no se compra para sostener nada (2026-12-13: Accelerators apagados antes de una Log House)
+        if ((d.apagadosMano || {})[b.name]) { if ((b.effects || {})[r + "PerTickAutoprod"] > 0 || (b.effects || {})[r + "PerTickCon"] > 0 || (b.effects || {})[r + "PerTick"] > 0 || (b.effects || {})[r + "PerTickProd"] > 0) apagadoPorElla = true; return; }
         var p = game.bld.getPrices(b.name); if (!p.length || game.resPool.isStorageLimited(p)) return;
         var sube;
         try { sube = conEdificio(b.name, function () { return (game.getResourcePerTick(r, true) || 0) * tps(); }) - neto; } catch (e) { return; }
@@ -1350,6 +1353,7 @@
         if (!mejor || sube / costo > mejor.v) mejor = { name: b.name, sube: sube, v: sube / costo };
       });
       if (!mejor) {
+        if (apagadoPorElla) return; // lo que lo sube lo apagaste tú
         if (d.on.verde && avisos) avisos.push(titulo(r) + " baja " + num(-neto) + "/s" + (res.value > 0 ? " y se acaba en ~" + tiempo(res.value / -neto) : "") + ": lo que lo sostiene contamina (p. ej. Oil Wells) y no lo compro. Los edificios que lo usan se van a parar.");
         return;
       }
@@ -1858,6 +1862,16 @@
       // sigue con la cola; si no hay, con el edificio que tarde menos
       if (!d.colaActiva && d.on.edificios) { d.modoEdificios = true; ultimaBusqueda = -999; }
       d.ejecutando = false; d.plan = null; guardar(); return;
+    }
+    // si la meta ya alcanza, se compra ahora: los pasos de antes solo servían para llegar a ella
+    // (2026-12-13: una Log House esperando detrás de miles de tratos con las Zebras)
+    var iMeta = d.plan.type === "juntar" ? -1 : d.plan.pasos.findIndex(function (s) { return s.motivo === "meta"; });
+    if (iMeta > 0) {
+      var meta = d.plan.pasos[iMeta], pm = precios(meta.type, meta.name), colM = colchones();
+      if (pm.length && pm.every(function (x) { return R(x.name).value >= x.val + colCompra(colM, x, R(x.name).maxValue || Infinity, game.getResourcePerTick(x.name, true) || 0); })) {
+        d.plan.pasos = [meta].concat(d.plan.pasos.slice(iMeta + 1).filter(function (s) { return s.despues; }));
+        p = meta;
+      }
     }
     if (p.type === "trade") { comerciar(p); }
     else if (p.type === "festival") {
