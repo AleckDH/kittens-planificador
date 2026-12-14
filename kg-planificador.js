@@ -43,7 +43,7 @@
   var VIEJOS = [window.__kgAuto, window.__kgReparto, window.__kgPlan];
   VIEJOS.forEach(function (v) { if (!v) return; if (v.timer) clearInterval(v.timer); if (v.timerRecolectar) clearInterval(v.timerRecolectar); if (v.caja) v.caja.remove(); });
 
-  var VERSION = "2026-12-13 meta lista se compra ya"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
+  var VERSION = "2026-12-14 sin gastar antes del tope"; // se ve en el título del panel: así se sabe qué versión cargó el marcador
   var CLAVE = "kgPlanificador";
   var d = (window.__kgPlan && window.__kgPlan.d) || null, retomar = null;
   if (!d) { // al recargar la página: recupera opciones, bitácora y el plan que iba
@@ -2244,13 +2244,22 @@
   }
   // el oil que se desborda va a plastic (pedido el 2026-11-19); si todavía no se puede fabricar plastic, a kerosene
   function delOil() { return rec("plastic") ? "plastic" : "kerosene"; }
+  // cuánto de r piden de una vez el paso actual o la meta (la mayor de las dos): los automáticos no lo gastan
+  function necAhora(r) {
+    if (!d.plan || !d.ejecutando) return 0;
+    var stock = {}; game.resPool.resources.forEach(function (x) { stock[x.name] = esFab(x.name) ? x.value : 0; });
+    return d.plan.pasos.filter(function (s, i) { return i === 0 || s.motivo === "meta"; })
+      .reduce(function (m, s) { return Math.max(m, faltante(stock, [s.reales || s.p || []])[r] || 0); }, 0);
+  }
   function automaticos() {
     var res = reservas(), necesitaCaza = !!(res.furs || res.ivory || res.parchment || res.manuscript || res.compedium);
     var resF = Object.assign({}, res); resF.furs = (res.furs || 0) + A.RESERVA_FURS; // furs: siempre deja una reserva
     vigilarApagados();
     vigilarCatnip();
     if (d.on.cielo && game.calendar.observeBtn) { var b = document.querySelector("#observeButton input"); if (b) b.click(); else game.calendar.observeHandler(); sumar("cielo", 1); }
-    if (d.on.bsp && lleno("catnip", 0.99)) fabricar("wood", 5); // refina de a 5: el catnip queda cerca del 99 % (en invierno aguanta con lo guardado)
+    if (d.on.bsp && lleno("catnip", 0.99)) { // refina de a 5: el catnip queda cerca del 99 % (en invierno aguanta con lo guardado)
+      var necCn = necAhora("catnip"); fabricar("wood", 5, necCn <= R("catnip").maxValue ? { catnip: necCn } : {});
+    }
     var fest = d.on.festival ? festivalQuiere(res) : null;
     if (fest && fest.listo) festival(resF);
     var pasoTrato = d.ejecutando && d.plan && d.plan.pasos[0] && d.plan.pasos[0].type === "trade";
@@ -2271,6 +2280,8 @@
       if (fest || pasoFest) reservaCaza = Math.max(reservaCaza, FESTIVAL.manpower); // guarda el catpower del festival
       var zt = d.on.bsp ? zebras() : null, gt = R("gold");
       if (zt && gt.maxValue && gt.value >= gt.maxValue * 0.9) reservaCaza = Math.max(reservaCaza, A.RESERVA_CAZA + 20 * zt.catpower + ((res || {}).manpower || 0)); // catpower para los tratos gold → titanium
+      // si la meta o el paso piden catpower (y no furs), se junta en vez de cazar
+      var necMp = necesitaCaza ? 0 : necAhora("manpower"); if (necMp <= (R("manpower").maxValue || Infinity)) reservaCaza = Math.max(reservaCaza, necMp);
       var cz = caza(), grupos = Math.floor((R("manpower").value - reservaCaza) / cz.costo);
       if (grupos >= 1) {
         var f0 = R("furs").value, i0 = R("ivory").value;
@@ -2297,14 +2308,18 @@
         var r = R(x[0]), sube = (game.getResourcePerTick(x[0], true) || 0) * tps();
         if (!(r.maxValue > 0) || sube <= 0) return; // si va bajando no se pierde nada (p. ej. oil con Magnetos)
         var seDesborda = r.value + sube * A.ANTES_TOPE_SEG >= r.maxValue;
-        // si el plan pide este recurso (aunque pida más que el tope), solo se transforma lo que entra y solo cuando de verdad se desborda:
-        // con la regla del 98 % el oil bajaba 3K a 2K del tope y Moon Base no se podía comprar (2026-12-11, partida del año 634)
         var loPide = (res[x[0]] || 0) > 0;
         if (loPide ? !seDesborda : (!seDesborda && !lleno(x[0], 0.98))) return;
         var rc = rec(x[1]), porVez = rc && rc.porVez[x[0]]; if (!porVez) return;
-        var usar = Math.max(r.value * A.FABRICAR_PCT, sube * A.ANTES_TOPE_SEG), resX = res;
-        if (loPide) { resX = Object.assign({}, res); resX[x[0]] = 0; usar = Math.max(porVez, sube * A.ANTES_TOPE_SEG); }
-        fabricar(x[1], Math.max(1, Math.floor(usar / porVez)), resX);
+        if (!loPide) { fabricar(x[1], Math.max(1, Math.floor(Math.max(r.value * A.FABRICAR_PCT, sube * A.ANTES_TOPE_SEG) / porVez)), res); return; }
+        // si el plan pide este recurso, nunca se baja de un piso: lo que piden el paso actual o la meta (si cabe en el tope),
+        // y como mínimo el tope menos lo que entra en una tanda. Antes se gastaba a ~10 s del tope y una meta que pedía
+        // casi todo el tope nunca se podía comprar (2026-12-14)
+        var nec = necAhora(x[0]) + (colchones()[x[0]] || 0), piso = r.maxValue - Math.max(porVez, sube * 2);
+        if (nec <= r.maxValue) piso = Math.max(piso, nec);
+        var veces = Math.floor((r.value - piso) / porVez); if (veces < 1) return;
+        var resX = Object.assign({}, res); resX[x[0]] = 0;
+        fabricar(x[1], veces, resX);
       });
     }
     if (d.on.fe) fe(resO);
